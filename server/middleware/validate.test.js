@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { carouselConfigBody, createProductBody, orderBody, registerBody, updateProductBody } from './validate.js';
+
+test('registration validation rejects unknown fields and weak passwords', () => {
+  const valid = { name: 'Sadia Rahman', username: 'sadia', email: 'sadia@example.com', password: 'a-strong-password' };
+  assert.equal(registerBody.safeParse(valid).success, true);
+  assert.equal(registerBody.safeParse({ ...valid, isAdmin: true }).success, false);
+  assert.equal(registerBody.safeParse({ ...valid, password: 'short' }).success, false);
+});
+
+test('order validation requires bounded quantities and a complete address', () => {
+  const valid = {
+    items: [{ productId: '0123456789abcdef01234567', quantity: 2 }],
+    paymentMethod: 'cod',
+    shippingAddress: { recipient: 'Sadia', phone: '01700000000', address: 'Dhaka', district: 'Dhaka' },
+  };
+  assert.equal(orderBody.safeParse(valid).success, true);
+  assert.equal(orderBody.safeParse({ ...valid, items: [{ ...valid.items[0], quantity: 51 }] }).success, false);
+  assert.equal(orderBody.safeParse({ ...valid, unexpected: true }).success, false);
+});
+
+test('product creation requires an image and valid active flash-sale window', () => {
+  const product = {
+    name: 'Handmade tote',
+    slug: 'handmade-tote',
+    category: 'Lifestyle',
+    price: 1200,
+    stock: 8,
+    images: ['https://res.cloudinary.com/demo/image/upload/v1/tote.webp'],
+  };
+  assert.equal(createProductBody.safeParse(product).success, true);
+  assert.equal(createProductBody.safeParse({ ...product, images: [] }).success, false);
+  assert.equal(updateProductBody.safeParse({ stock: 0 }).success, true);
+  assert.equal(updateProductBody.safeParse({ visible: true, isAdmin: true }).success, false);
+});
+
+test('product validation accepts ordered media, video links, and optional discount inputs', () => {
+  const product = {
+    name: 'Learning kit',
+    slug: 'learning-kit',
+    category: 'Kids & Learning',
+    price: 800,
+    stock: 5,
+    media: [
+      { type: 'image', url: 'https://res.cloudinary.com/demo/image/upload/v1/front.webp' },
+      { type: 'video', url: 'https://cdn.example.com/kit-demo.mp4' },
+    ],
+    videoUrl: 'https://cdn.example.com/kit-demo.mp4',
+    discountPercent: 20,
+  };
+  assert.equal(createProductBody.safeParse(product).success, true);
+  assert.equal(createProductBody.safeParse({ ...product, videoUrl: 'javascript:alert(1)' }).success, false);
+  assert.equal(createProductBody.safeParse({ ...product, media: [{ type: 'audio', url: 'https://cdn.example.com/a.mp3' }] }).success, false);
+  assert.equal(updateProductBody.safeParse({ videoUrl: null, originalPrice: null, discountPercent: 0 }).success, true);
+});
+
+test('carousel configuration validates active slides, safe links, and editable overlay fields', () => {
+  const slide = {
+    id: 'bangladesh-local',
+    image: 'https://cdn.example.com/banner.webp',
+    title: 'বাংলাদেশের কেনাকাটা',
+    description: 'দেশের অর্থ দেশেই থাকে।',
+    showOverlay: true,
+    showButton: true,
+    showBadge: true,
+    active: true,
+    ctaLabel: 'পণ্য দেখুন',
+    actionType: 'category',
+    actionValue: 'Kids & Learning',
+    highlightText: 'দেশের টাকা দেশেই',
+  };
+  assert.equal(carouselConfigBody.safeParse({ slides: [slide] }).success, true);
+  assert.equal(carouselConfigBody.safeParse({ slides: [{ ...slide, active: false }] }).success, false);
+  assert.equal(carouselConfigBody.safeParse({ slides: [{ ...slide, actionType: 'link', actionValue: 'javascript:alert(1)' }] }).success, false);
+  assert.equal(carouselConfigBody.safeParse({ slides: [slide, slide] }).success, false);
+});

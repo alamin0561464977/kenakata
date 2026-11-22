@@ -1,0 +1,1566 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  ArrowRight, ArrowUpRight, BadgeCheck, Check, ChevronDown, ChevronLeft, ChevronRight,
+  ChevronUp, CircleHelp, Heart, LayoutDashboard, Leaf, Menu, Minus, Moon, Package, Pencil, Plus, Search,
+  ShieldCheck, ShoppingBag, SlidersHorizontal, Sparkles, Star, Sun, Truck, UserRound,
+  Upload, Video, Wallet, X, Zap,
+} from 'lucide-react';
+import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
+import { formatPrice, products, salesData } from './data';
+import { useStore } from './store';
+import {
+  apiRequest,
+  carouselSlidesFromApi,
+  DEFAULT_CAROUSEL_SLIDES,
+  productDiscountPercent,
+  productFromApi,
+  productMediaFrom,
+  productPageFromApi,
+  PRODUCT_BATCH_SIZE,
+} from './api';
+
+const BATCH_SIZE = PRODUCT_BATCH_SIZE;
+const categories = ['All finds', 'Home & Living', 'Fashion', 'Lifestyle', 'Accessories', 'Kids & Learning'];
+const navItems = [
+  { id: 'shop', label: 'Shop', icon: ShoppingBag },
+  { id: 'orders', label: 'My orders', icon: Package },
+  { id: 'wallet', label: 'My wallet', icon: Wallet },
+  { id: 'admin', label: 'Admin studio', icon: LayoutDashboard },
+];
+const appendUniqueProducts = (current, next) => {
+  const seen = new Set(current.map((product) => product.id));
+  return [...current, ...next.filter((product) => !seen.has(product.id))];
+};
+
+async function uploadAdminImage(file, adminKey) {
+  if (!file) throw new Error('Choose an image to upload.');
+  if (!adminKey) throw new Error('Admin authorization is required to upload banner images.');
+  const formData = new FormData();
+  formData.append('image', file);
+  return apiRequest('/admin/media', { method: 'POST', adminKey, body: formData });
+}
+
+function App() {
+  const { theme, toggleTheme, cart, cartCount, addToCart, changeQuantity, wishlist, toggleWishlist, comparison, toggleCompare, token, user, setSession, clearSession, clearCart } = useStore();
+  const [liveProducts, setLiveProducts] = useState(null);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState('');
+  const [catalogPageInfo, setCatalogPageInfo] = useState({ page: 1, pages: 1, total: products.length });
+  const [serverSearchProducts, setServerSearchProducts] = useState(null);
+  const [searchPageInfo, setSearchPageInfo] = useState({ page: 1, pages: 1, total: 0 });
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [activeNav, setActiveNav] = useState('shop');
+  const [authorizedAdminKey, setAuthorizedAdminKey] = useState('');
+  const [carouselSlides, setCarouselSlides] = useState(DEFAULT_CAROUSEL_SLIDES);
+  const [category, setCategory] = useState('All finds');
+  const [sortBy, setSortBy] = useState('featured');
+  const [dealsOnly, setDealsOnly] = useState(false);
+  const [search, setSearch] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [orderCount, setOrderCount] = useState(0);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [selectedProduct, setSelectedProduct] = useState(null);
+  const [toast, setToast] = useState('');
+  const [tracking, setTracking] = useState('');
+  const [trackingResult, setTrackingResult] = useState(false);
+  const [email, setEmail] = useState('');
+  const [subscribed, setSubscribed] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const activeCatalogQuery = useRef('');
+
+  const catalog = liveProducts || products;
+  activeCatalogQuery.current = `${search.trim()}\u0000${category === 'All finds' ? '' : category}`;
+
+  useEffect(() => {
+    let active = true;
+    apiRequest(`/products?page=1&limit=${BATCH_SIZE}`)
+      .then((result) => {
+        if (active) {
+          const page = productPageFromApi(result, 1);
+          setLiveProducts(page.items.map(productFromApi));
+          setCatalogPageInfo(page);
+          setCatalogError('');
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          setCatalogError(error.message);
+          notify(error.message);
+        }
+      })
+      .finally(() => { if (active) setCatalogLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    apiRequest('/storefront/carousel')
+      .then(({ slides }) => {
+        if (active) setCarouselSlides(carouselSlidesFromApi(slides).filter((slide) => slide.active));
+      })
+      .catch((error) => { if (active) notify(error.message); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    const query = search.trim();
+    const selectedCategory = category === 'All finds' ? '' : category;
+    if (!query && !selectedCategory) {
+      setServerSearchProducts(null);
+      setSearchPageInfo({ page: 1, pages: 1, total: 0 });
+      setSearchLoading(false);
+      return undefined;
+    }
+    let active = true;
+    setServerSearchProducts(null);
+    setSearchPageInfo({ page: 1, pages: 1, total: 0 });
+    setSearchLoading(true);
+    const timer = setTimeout(() => {
+      const params = new URLSearchParams({ page: '1', limit: String(BATCH_SIZE) });
+      if (query) params.set('q', query);
+      if (selectedCategory) params.set('category', selectedCategory);
+      apiRequest(`/products?${params.toString()}`)
+        .then((result) => {
+          if (!active) return;
+          const page = productPageFromApi(result, 1);
+          setServerSearchProducts(page.items.map(productFromApi));
+          setSearchPageInfo(page);
+          setCatalogError('');
+        })
+        .catch((error) => { if (active) notify(error.message); })
+        .finally(() => { if (active) setSearchLoading(false); });
+    }, 250);
+    return () => { active = false; clearTimeout(timer); };
+  }, [search, category]);
+
+  useEffect(() => {
+    if (!token) {
+      setOrderCount(0);
+      return undefined;
+    }
+    let active = true;
+    apiRequest('/orders/mine', { token })
+      .then(({ orders: result }) => { if (active) setOrderCount(result.length); })
+      .catch((error) => { if (active) notify(error.message); });
+    return () => { active = false; };
+  }, [token]);
+
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    apiRequest('/auth/me', { token })
+      .then(({ user: currentUser }) => { if (active) setSession(token, currentUser); })
+      .catch((error) => { if (active) { clearSession(); notify(error.message); } });
+    return () => { active = false; };
+  }, [token]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+  }, [theme]);
+
+  useEffect(() => {
+    const title = selectedProduct
+      ? `${selectedProduct.name} | Kenakata BD`
+      : activeNav === 'admin-carousel' ? 'Carousel manager | Kenakata BD'
+        : activeNav === 'shop' ? 'Kenakata BD — Everyday, better.' : `${navItems.find((item) => item.id === activeNav)?.label || 'Kenakata BD'} | Kenakata BD`;
+    document.title = title;
+    const description = document.querySelector('meta[name="description"]');
+    if (description) description.content = selectedProduct
+      ? `${selectedProduct.name} from Kenakata BD. Thoughtful finds, delivered across Bangladesh.`
+      : 'Kenakata BD — thoughtful finds, delivered across Bangladesh.';
+    let canonical = document.querySelector('link[rel="canonical"]');
+    if (!canonical) {
+      canonical = document.createElement('link');
+      canonical.rel = 'canonical';
+      document.head.appendChild(canonical);
+    }
+    canonical.href = `${window.location.origin}${selectedProduct
+      ? `/products/${selectedProduct.slug}`
+      : activeNav === 'admin-carousel' ? '/admin/carousel' : activeNav === 'admin' ? '/admin' : '/'}`;
+  }, [selectedProduct, activeNav]);
+
+  useEffect(() => {
+    let active = true;
+    const syncProductRoute = async () => {
+      const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
+      if (pathname === '/admin/carousel') {
+        setSelectedProduct(null);
+        setActiveNav('admin-carousel');
+        return;
+      }
+      if (pathname === '/admin') {
+        setSelectedProduct(null);
+        setActiveNav('admin');
+        return;
+      }
+      const slug = window.location.pathname.match(/^\/products\/([^/]+)\/?$/)?.[1];
+      if (!slug) {
+        setSelectedProduct(null);
+        if (activeNav === 'admin' || activeNav === 'admin-carousel') setActiveNav('shop');
+        return;
+      }
+      if (selectedProduct?.slug === slug) return;
+      const found = catalog.find((product) => product.slug === slug);
+      if (found) {
+        setSelectedProduct(found);
+        return;
+      }
+      try {
+        const { product } = await apiRequest(`/products/${encodeURIComponent(slug)}`);
+        if (active) setSelectedProduct(productFromApi(product));
+      } catch (error) {
+        if (active) {
+          setSelectedProduct(null);
+          notify(error.message);
+        }
+      }
+    };
+    syncProductRoute();
+    window.addEventListener('popstate', syncProductRoute);
+    return () => {
+      active = false;
+      window.removeEventListener('popstate', syncProductRoute);
+    };
+  }, [activeNav, catalog, selectedProduct]);
+
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = setTimeout(() => setToast(''), 2400);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  const filteredProducts = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    const filtered = (serverSearchProducts || catalog).filter((product) => {
+      const matchesCategory = category === 'All finds' || product.category === category;
+      const matchesSearch = !query || `${product.name} ${product.category} ${product.tag || ''}`.toLowerCase().includes(query);
+      const matchesDeals = !dealsOnly || productDiscountPercent(product) > 0;
+      return matchesCategory && matchesSearch && matchesDeals;
+    });
+    if (sortBy === 'price-low') return filtered.sort((a, b) => Number(a.price) - Number(b.price));
+    if (sortBy === 'price-high') return filtered.sort((a, b) => Number(b.price) - Number(a.price));
+    if (sortBy === 'discount') return filtered.sort((a, b) => productDiscountPercent(b) - productDiscountPercent(a));
+    return filtered;
+  }, [catalog, category, dealsOnly, search, serverSearchProducts, sortBy]);
+  const suggestions = search.trim() ? (serverSearchProducts || catalog).filter((product) => product.name.toLowerCase().includes(search.toLowerCase())).slice(0, 3) : [];
+  const subtotal = cart.reduce((sum, product) => sum + product.price * product.quantity, 0);
+
+  const notify = (message) => setToast(message);
+  const openProduct = (product) => {
+    window.history.pushState({}, '', `/products/${product.slug}`);
+    setSelectedProduct(product);
+  };
+  const closeProduct = () => {
+    window.history.replaceState({}, '', '/');
+    setSelectedProduct(null);
+  };
+  const addProduct = (product) => {
+    addToCart(product);
+    notify(`${product.name} added to your bag`);
+  };
+  const selectNav = (id) => {
+    const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
+    const nextPath = id === 'admin' ? '/admin' : '/';
+    if (id === 'admin' || pathname === '/admin' || pathname === '/admin/carousel') {
+      if (pathname !== nextPath) window.history.pushState({}, '', nextPath);
+    }
+    if (id === 'admin') setSelectedProduct(null);
+    setActiveNav(id);
+    setSearch('');
+    setDealsOnly(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const openCarouselManager = () => {
+    if (window.location.pathname !== '/admin/carousel') window.history.pushState({}, '', '/admin/carousel');
+    setSelectedProduct(null);
+    setActiveNav('admin-carousel');
+    setMobileNavOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const leaveAdminRoute = () => {
+    const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
+    if (pathname === '/admin' || pathname === '/admin/carousel') window.history.pushState({}, '', '/');
+  };
+  const selectCategory = (item) => {
+    leaveAdminRoute();
+    setCategory(item);
+    setDealsOnly(false);
+    setActiveNav('shop');
+    setTimeout(() => document.getElementById('discover')?.scrollIntoView({ behavior: 'smooth' }), 0);
+  };
+  const submitSearch = (event) => {
+    event.preventDefault();
+    leaveAdminRoute();
+    setActiveNav('shop');
+    setSearchOpen(false);
+    setTimeout(() => document.getElementById('discover')?.scrollIntoView({ behavior: 'smooth' }), 0);
+  };
+  const handleCampaignAction = (slide) => {
+    if (slide.actionType === 'link' && slide.actionValue) {
+      window.location.assign(slide.actionValue);
+      return;
+    }
+    if (slide.actionType === 'deals' || slide.dealsOnly) {
+      selectDeals();
+      return;
+    }
+    setCategory(slide.actionType === 'category' ? slide.actionValue || slide.category : slide.category || 'All finds');
+    setDealsOnly(false);
+    setSearch('');
+    setActiveNav('shop');
+    setTimeout(() => document.getElementById('discover')?.scrollIntoView({ behavior: 'smooth' }), 0);
+  };
+  const saveCarouselSlides = (slides) => {
+    setCarouselSlides(carouselSlidesFromApi(slides).filter((slide) => slide.active));
+  };
+  const loadMoreProducts = async () => {
+    const isFiltered = Boolean(search.trim() || category !== 'All finds');
+    const pageInfo = isFiltered ? searchPageInfo : catalogPageInfo;
+    if (loadingMore || searchLoading || pageInfo.page >= pageInfo.pages) return;
+    const queryKey = activeCatalogQuery.current;
+    const nextPage = pageInfo.page + 1;
+    const params = new URLSearchParams({ page: String(nextPage), limit: String(BATCH_SIZE) });
+    if (isFiltered && search.trim()) params.set('q', search.trim());
+    if (isFiltered && category !== 'All finds') params.set('category', category);
+    setLoadingMore(true);
+    try {
+      const result = await apiRequest(`/products?${params.toString()}`);
+      if (queryKey !== activeCatalogQuery.current) return;
+      const page = productPageFromApi(result, nextPage);
+      const nextProducts = page.items.map(productFromApi);
+      if (isFiltered) {
+        setServerSearchProducts((current) => appendUniqueProducts(current || [], nextProducts));
+        setSearchPageInfo(page);
+      } else {
+        setLiveProducts((current) => appendUniqueProducts(current || [], nextProducts));
+        setCatalogPageInfo(page);
+      }
+    } catch (error) {
+      notify(error.message);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+  const selectDeals = () => {
+    leaveAdminRoute();
+    setSearch('');
+    setCategory('All finds');
+    setDealsOnly(true);
+    setActiveNav('shop');
+    setMobileNavOpen(false);
+    setTimeout(() => document.getElementById('discover')?.scrollIntoView({ behavior: 'smooth' }), 0);
+  };
+  const syncSavedProduct = (rawProduct, created, previousProduct) => {
+    const savedProduct = productFromApi(rawProduct);
+    const wasVisible = previousProduct ? previousProduct.visible !== false : false;
+    const isVisible = savedProduct.visible !== false;
+    const totalDelta = (created && isVisible) || (!wasVisible && isVisible) ? 1 : wasVisible && !isVisible ? -1 : 0;
+    setLiveProducts((current) => {
+      const currentProducts = current || products;
+      if (!isVisible) return currentProducts.filter((product) => product.id !== savedProduct.id);
+      const alreadyLoaded = currentProducts.some((product) => product.id === savedProduct.id);
+      if (alreadyLoaded) return currentProducts.map((product) => product.id === savedProduct.id ? savedProduct : product);
+      if (created || !wasVisible) return [savedProduct, ...currentProducts].slice(0, BATCH_SIZE);
+      return currentProducts;
+    });
+    setCatalogPageInfo((current) => {
+      const total = Math.max(0, current.total + totalDelta);
+      return { page: 1, total, pages: Math.ceil(total / BATCH_SIZE) };
+    });
+    setServerSearchProducts(null);
+    setSearchPageInfo({ page: 1, pages: 1, total: 0 });
+    setSearch('');
+    setCategory('All finds');
+    setDealsOnly(false);
+  };
+
+  return (
+    <div className={`app-shell min-h-screen bg-[#f7f8f6] text-[#202520] transition-colors duration-300 dark:bg-[#141815] dark:text-[#eff3ed] ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+      <FixedSidebar
+        activeNav={activeNav}
+        category={category}
+        dealsOnly={dealsOnly}
+        collapsed={sidebarCollapsed}
+        open={mobileNavOpen}
+        orderCount={orderCount}
+        cartCount={cartCount()}
+        onToggleCollapsed={() => setSidebarCollapsed((collapsed) => !collapsed)}
+        onClose={() => setMobileNavOpen(false)}
+        onSelectNav={selectNav}
+        onSelectCategory={selectCategory}
+        onSelectDeals={selectDeals}
+        onOpenCarouselManager={openCarouselManager}
+        onOpenAccount={() => setAccountOpen(true)}
+        onOpenCart={() => setCartOpen(true)}
+      />
+      <div className="workspace">
+        <div className="announcement">
+          <Sparkles size={13} /> Thoughtful finds, delivered with care <span className="announcement-code">MADE FOR BD</span>
+          <span className="announcement-divider">·</span> Shop everyday favourites
+          <button aria-label="Dismiss announcement" onClick={(event) => event.currentTarget.parentElement.remove()}><X size={14} /></button>
+        </div>
+        <Navbar
+          activeNav={activeNav}
+          category={category}
+          mobileNavOpen={mobileNavOpen}
+          search={search}
+          searchOpen={searchOpen}
+          suggestions={suggestions}
+          orderCount={orderCount}
+          cartCount={cartCount()}
+          theme={theme}
+          user={user}
+          onToggleMenu={() => setMobileNavOpen((open) => !open)}
+          onSelectNav={selectNav}
+          onSelectCategory={selectCategory}
+          onSubmitSearch={submitSearch}
+          onSearchChange={(value) => { leaveAdminRoute(); setSearch(value); setActiveNav('shop'); }}
+          onSearchFocus={() => setSearchOpen(true)}
+          onSearchBlur={() => setTimeout(() => setSearchOpen(false), 150)}
+          onClearSearch={() => setSearch('')}
+          onSuggestionSelect={(product) => { leaveAdminRoute(); setSearch(product.name); setActiveNav('shop'); }}
+          onToggleTheme={toggleTheme}
+          onOpenAccount={() => setAccountOpen(true)}
+          onOpenCart={() => setCartOpen(true)}
+        />
+
+        <main>
+        {activeNav === 'shop' && (
+          <>
+            <DiscountCarousel
+              slides={carouselSlides}
+              onAction={handleCampaignAction}
+              canEdit={Boolean(authorizedAdminKey)}
+              onEdit={openCarouselManager}
+            />
+            <ProductSection
+              products={filteredProducts}
+              category={category}
+              search={search}
+              sortBy={sortBy}
+              dealsOnly={dealsOnly}
+              loading={catalogLoading}
+              searchLoading={searchLoading}
+              loadingMore={loadingMore}
+              totalProducts={search.trim() || category !== 'All finds' ? searchPageInfo.total : catalogPageInfo.total}
+              canLoadMore={(search.trim() || category !== 'All finds')
+                ? searchPageInfo.page < searchPageInfo.pages
+                : catalogPageInfo.page < catalogPageInfo.pages}
+              error={catalogError}
+              comparison={comparison}
+              wishlist={wishlist}
+              onCategoryChange={selectCategory}
+              onSortChange={setSortBy}
+              onClearSearch={() => setSearch('')}
+              onClearDeals={() => setDealsOnly(false)}
+              onCompare={() => setCompareOpen(true)}
+              onClearComparison={() => comparison.forEach((id) => toggleCompare(id))}
+              onLove={toggleWishlist}
+              onCompareProduct={toggleCompare}
+              onAdd={addProduct}
+              onOpen={openProduct}
+              onLoadMore={loadMoreProducts}
+            />
+
+            <section className="trust-row">
+              <div><span className="trust-icon"><Truck size={17} /></span><span><b>Delivered with care</b><small>All across Bangladesh</small></span></div>
+              <div><span className="trust-icon"><ShieldCheck size={17} /></span><span><b>Pay on delivery</b><small>Mobile payments coming soon</small></span></div>
+              <div><span className="trust-icon"><BadgeCheck size={17} /></span><span><b>Made to be loved</b><small>Easy 7-day returns</small></span></div>
+              <div><span className="trust-icon"><Leaf size={17} /></span><span><b>Shop more mindfully</b><small>From local makers</small></span></div>
+            </section>
+
+            <section className="maker-banner">
+              <div className="maker-photo"><img src="https://images.unsplash.com/photo-1452860606245-08befc0ff44b?auto=format&fit=crop&w=1200&q=85" alt="Maker carefully crafting a product" /><span><Sparkles size={13} /> PEOPLE, NOT FACTORIES</span></div>
+              <div className="maker-copy"><div className="eyebrow"><span /> GOOD THINGS, GOOD PEOPLE</div><h2>Every purchase has<br />a <em>little story.</em></h2><p>We work with small makers across Bangladesh to bring you things that feel good to own—and even better to give.</p><button className="button button-dark" onClick={() => notify('Our maker stories are coming soon!')}>Meet the makers <ArrowRight size={15} /></button><div className="maker-signature">Made here, <span>with heart.</span></div></div>
+              <div className="maker-stats"><div><b>42</b><span>local makers</span></div><div><b>100%</b><span>good intentions</span></div></div>
+            </section>
+            <Newsletter email={email} setEmail={setEmail} subscribed={subscribed} onSubscribe={() => { if (email.includes('@')) setSubscribed(true); else notify('Add a valid email address first'); }} />
+          </>
+        )}
+        {activeNav === 'orders' && <OrdersView tracking={tracking} setTracking={setTracking} token={token} onNotify={notify} />}
+        {activeNav === 'wallet' && <WalletView token={token} onNotify={notify} onSignIn={() => setAccountOpen(true)} />}
+        {activeNav === 'admin' && <AdminView
+          products={catalog}
+          token={token}
+          authorizedAdminKey={authorizedAdminKey}
+          onAdminAuthorized={setAuthorizedAdminKey}
+          onOpenCarouselManager={openCarouselManager}
+          onOpen={(product) => setSelectedProduct(product)}
+          onNotify={notify}
+          onProductSaved={syncSavedProduct}
+        />}
+        {activeNav === 'admin-carousel' && <CarouselManagerPage
+          adminKey={authorizedAdminKey}
+          onAdminKeyChange={setAuthorizedAdminKey}
+          slides={carouselSlides}
+          onSaved={saveCarouselSlides}
+          onNotify={notify}
+          onUploadImage={(file) => uploadAdminImage(file, authorizedAdminKey)}
+          onBackToStore={() => {
+            window.history.pushState({}, '', '/');
+            setActiveNav('shop');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onBackToAdmin={() => {
+            window.history.pushState({}, '', '/admin');
+            setActiveNav('admin');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+        />}
+        </main>
+
+        <footer className="site-footer"><div className="footer-top"><span className="footer-brand"><span className="brand-mark"><Leaf size={16} /></span> kenakata<span>.bd</span></span><span>Thoughtful finds. A little closer to home.</span><button onClick={toggleTheme}>{theme === 'light' ? 'A little darker?' : 'Back to the light'} {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}</button></div><div className="footer-bottom"><span>© 2026 Kenakata BD · Made with care in Bangladesh</span><span>Dhaka · Chattogram · Everywhere</span><span><CircleHelp size={13} /> Need a hand? We’re here.</span></div></footer>
+      </div>
+
+      <AnimatePresence>{cartOpen && <CartDrawer cart={cart} subtotal={subtotal} onClose={() => setCartOpen(false)} onQuantity={changeQuantity} onCheckout={() => { setCartOpen(false); setCheckoutOpen(true); }} />}</AnimatePresence>
+      <AnimatePresence>{selectedProduct && <ProductModal product={selectedProduct} token={token} onNotify={notify} onClose={closeProduct} onAdd={() => addProduct(selectedProduct)} isLoved={wishlist.includes(selectedProduct.id)} onLove={() => toggleWishlist(selectedProduct.id)} />}</AnimatePresence>
+      <AnimatePresence>{compareOpen && <CompareModal items={catalog.filter((product) => comparison.includes(product.id))} onClose={() => setCompareOpen(false)} onRemove={toggleCompare} />}</AnimatePresence>
+      <AnimatePresence>{accountOpen && <AccountModal user={user} onClose={() => setAccountOpen(false)} onAuth={(session) => setSession(session.token, session.user)} onSignOut={clearSession} wishlistCount={wishlist.length} orderCount={0} />}</AnimatePresence>
+      <AnimatePresence>{checkoutOpen && <CheckoutModal cart={cart} subtotal={subtotal} token={token} onClose={() => setCheckoutOpen(false)} onSignIn={() => { setCheckoutOpen(false); setAccountOpen(true); }} onComplete={(order) => { clearCart(); setCheckoutOpen(false); setActiveNav('orders'); setTracking(order.code); setOrderCount((count) => count + 1); notify(`Order ${order.code} placed for ${formatPrice(order.total)}.`); }} onError={notify} />}</AnimatePresence>
+      <AnimatePresence>{toast && <motion.div className="toast" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 15 }}><Check size={16} />{toast}</motion.div>}</AnimatePresence>
+    </div>
+  );
+}
+
+function FixedSidebar({
+  activeNav, category, dealsOnly, collapsed, open, orderCount, cartCount,
+  onToggleCollapsed, onClose, onSelectNav, onSelectCategory, onSelectDeals,
+  onOpenAccount, onOpenCart, onOpenCarouselManager,
+}) {
+  const choose = (action) => {
+    action();
+    onClose();
+  };
+  return <>
+    {open && <button className="sidebar-backdrop" type="button" aria-label="Close navigation" onClick={onClose} />}
+    <aside className={`fixed-sidebar ${collapsed ? 'is-collapsed' : ''} ${open ? 'is-open' : ''}`} aria-label="Kenakata BD navigation">
+      <div className="sidebar-brand-row">
+        <button className="sidebar-brand" type="button" onClick={() => choose(() => onSelectNav('shop'))} aria-label="Kenakata BD home">
+          <span className="brand-mark"><Leaf size={18} strokeWidth={2.2} /></span>
+          <span className="sidebar-brand-copy">kenakata<span className="brand-bd">.bd</span><small>THOUGHTFUL FINDS, MADE CLOSE</small></span>
+        </button>
+        <button className="sidebar-collapse" type="button" onClick={onToggleCollapsed} aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}>
+          {collapsed ? <ChevronRight size={17} /> : <ChevronLeft size={17} />}
+        </button>
+        <button className="sidebar-close" type="button" onClick={onClose} aria-label="Close navigation"><X size={18} /></button>
+      </div>
+      <div className="sidebar-scroll">
+        <span className="sidebar-group-label">DISCOVER</span>
+        <button className={`sidebar-link ${activeNav === 'shop' && category === 'All finds' && !dealsOnly ? 'active' : ''}`} type="button" title="Shop all finds" onClick={() => choose(() => { onSelectNav('shop'); onSelectCategory('All finds'); })}>
+          <ShoppingBag size={17} /><span className="sidebar-link-copy">Shop all finds</span>
+        </button>
+        <button className={`sidebar-link sidebar-deals ${dealsOnly ? 'active' : ''}`} type="button" title="Hot discounts" onClick={() => choose(onSelectDeals)}>
+          <Zap size={17} /><span className="sidebar-link-copy">Hot discounts</span><span className="sidebar-hot">HOT</span>
+        </button>
+        <span className="sidebar-group-label">CATEGORIES</span>
+        <div className="sidebar-categories">
+          {categories.slice(1).map((item) => <button key={item} className={`sidebar-link ${activeNav === 'shop' && category === item ? 'active' : ''}`} type="button" title={item} onClick={() => choose(() => onSelectCategory(item))}>
+            <Package size={16} /><span className="sidebar-link-copy">{item}</span>
+          </button>)}
+        </div>
+        <span className="sidebar-group-label">YOUR KENAKATA</span>
+        {navItems.filter((item) => item.id !== 'shop').map((item) => <button key={item.id} className={`sidebar-link ${activeNav === item.id ? 'active' : ''}`} type="button" title={item.label} onClick={() => choose(() => onSelectNav(item.id))}>
+          <item.icon size={17} /><span className="sidebar-link-copy">{item.label}</span>{item.id === 'orders' && orderCount > 0 && <span className="sidebar-count">{orderCount}</span>}
+        </button>)}
+        <button className={`sidebar-link ${activeNav === 'admin-carousel' ? 'active' : ''}`} type="button" title="Carousel manager" onClick={() => choose(onOpenCarouselManager)}>
+          <Sparkles size={17} /><span className="sidebar-link-copy">Carousel manager</span>
+        </button>
+        <button className="sidebar-link" type="button" title={`Shopping bag, ${cartCount} items`} onClick={() => choose(onOpenCart)}>
+          <ShoppingBag size={17} /><span className="sidebar-link-copy">Your bag</span>{cartCount > 0 && <span className="sidebar-count">{cartCount}</span>}
+        </button>
+        <button className="sidebar-link" type="button" title="Your account" onClick={() => choose(onOpenAccount)}>
+          <UserRound size={17} /><span className="sidebar-link-copy">Your account</span>
+        </button>
+        <div className="sidebar-highlight">
+          <span className="sidebar-highlight-icon"><Truck size={16} /></span>
+          <span className="sidebar-link-copy"><b>Across Bangladesh</b><small>Thoughtful finds, delivered with care.</small></span>
+        </div>
+      </div>
+      <div className="sidebar-foot">
+        <span className="sidebar-live-dot" />
+        <span className="sidebar-link-copy">Here for the little things</span>
+      </div>
+    </aside>
+  </>;
+}
+
+function Navbar({
+  activeNav, category, mobileNavOpen, search, searchOpen, suggestions, orderCount,
+  cartCount, theme, user, onToggleMenu, onSelectNav, onSelectCategory, onSubmitSearch,
+  onSearchChange, onSearchFocus, onSearchBlur, onClearSearch, onSuggestionSelect,
+  onToggleTheme, onOpenAccount, onOpenCart,
+}) {
+  return <header className="site-header">
+    <div className="header-main">
+      <button className="mobile-menu icon-button" aria-label={mobileNavOpen ? 'Close menu' : 'Open menu'} aria-expanded={mobileNavOpen} onClick={onToggleMenu}>{mobileNavOpen ? <X size={20} /> : <Menu size={20} />}</button>
+      <button className="brand" onClick={() => onSelectNav('shop')} aria-label="Kenakata BD home">
+        <span className="brand-mark"><Leaf size={18} strokeWidth={2.2} /></span>
+        <span>kenakata<span className="brand-bd">.bd</span><small>THOUGHTFUL FINDS, MADE CLOSE</small></span>
+      </button>
+      <nav className="main-nav" aria-label="Main navigation">
+        {navItems.map((item) => <button key={item.id} className={activeNav === item.id ? 'nav-link active' : 'nav-link'} onClick={() => onSelectNav(item.id)}>
+          {item.label}{item.id === 'shop' && <ChevronDown size={13} />}
+        </button>)}
+      </nav>
+      <form className="navbar-search" role="search" onSubmit={onSubmitSearch}>
+        <Search size={17} aria-hidden="true" />
+        <input value={search} onChange={(event) => onSearchChange(event.target.value)} onFocus={onSearchFocus} onBlur={onSearchBlur} placeholder="Search products..." aria-label="Search products" aria-controls="navbar-suggestions" aria-expanded={searchOpen && suggestions.length > 0} />
+        {search && <button className="search-clear" type="button" aria-label="Clear search" onClick={onClearSearch}><X size={15} /></button>}
+        <button className="navbar-search-submit" type="submit" aria-label="Submit search"><ArrowRight size={16} /></button>
+        {searchOpen && suggestions.length > 0 && <div className="suggestions" id="navbar-suggestions">{suggestions.map((product) => <button type="button" key={product.id} onMouseDown={() => onSuggestionSelect(product)}><Search size={13} />{product.name}<span>{product.category}</span></button>)}</div>}
+      </form>
+      <div className="header-actions">
+        <button className="header-orders" onClick={() => onSelectNav('orders')} aria-label={`My orders, ${orderCount} orders`}><Package size={17} /><span>Orders</span>{orderCount > 0 && <b>{orderCount}</b>}</button>
+        <button className="icon-button theme-toggle" aria-label="Toggle dark mode" onClick={onToggleTheme}>{theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}</button>
+        <button className="icon-button account-button" aria-label={user ? `Your account, ${user.name}` : 'Your account'} onClick={onOpenAccount}><UserRound size={18} />{user && <i className="account-status-dot" />}</button>
+        <button className="bag-button" onClick={onOpenCart} aria-label={`Shopping bag, ${cartCount} items`}>
+          <ShoppingBag size={18} /><span>Bag</span><b>{cartCount}</b>
+        </button>
+      </div>
+    </div>
+    <nav className="header-category-nav" aria-label="Shop categories">
+      {categories.map((item) => <button key={item} className={activeNav === 'shop' && category === item ? 'header-category active' : 'header-category'} onClick={() => onSelectCategory(item)}>{item}</button>)}
+    </nav>
+  </header>;
+}
+
+function DiscountCarousel({ slides, onAction, canEdit = false, onEdit }) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    setActiveIndex((index) => Math.min(index, Math.max(0, slides.length - 1)));
+  }, [slides.length]);
+  useEffect(() => {
+    if (paused || slides.length < 2) return undefined;
+    const timer = setInterval(() => setActiveIndex((index) => (index + 1) % slides.length), 6500);
+    return () => clearInterval(timer);
+  }, [paused, slides.length]);
+  const showSlide = (index) => setActiveIndex((index + slides.length) % slides.length);
+  const handleBlur = (event) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setPaused(false);
+  };
+
+  if (!slides.length) return null;
+  return <section
+    className="discount-carousel"
+    aria-label="Discounts and featured collections"
+    aria-roledescription="carousel"
+    onMouseEnter={() => setPaused(true)}
+    onMouseLeave={() => setPaused(false)}
+    onFocusCapture={() => setPaused(true)}
+    onBlurCapture={handleBlur}
+  >
+    <div className="promo-viewport">
+      <div className="promo-track" style={{ transform: `translateX(-${activeIndex * 100}%)` }}>
+        {slides.map((slide, index) => {
+          const showOverlay = slide.showOverlay !== false;
+          const showButton = slide.showButton !== false;
+          const showBadge = slide.showBadge !== false;
+          const highlightText = slide.highlightText || (slide.discountPercent > 0 ? `${slide.discountPercent}% OFF` : '');
+          return <article className={`promo-slide ${showOverlay ? '' : 'promo-slide-clear'}`} key={slide.id} aria-hidden={activeIndex !== index}>
+          {slide.image && <img className="promo-slide-image" src={slide.image} alt="" />}
+          {showOverlay && <div className="promo-slide-shade" />}
+          {(showOverlay || showButton) && <div className={`promo-slide-content ${showOverlay ? '' : 'promo-button-only'}`} lang="bn" dir="auto">
+            {showOverlay && <>
+              {slide.badge && <span className="promo-badge">{slide.discountPercent > 0 && <Zap size={13} />}{slide.badge}</span>}
+              <h1>{slide.title}</h1>
+              <p>{slide.description}</p>
+            </>}
+            {showButton && <button className="button button-promo" onClick={() => onAction(slide)} tabIndex={activeIndex === index ? 0 : -1}>
+              {slide.ctaLabel || (slide.dealsOnly ? 'Shop the deals' : 'Explore collection')} <ArrowRight size={16} />
+            </button>}
+          </div>}
+          {showBadge && highlightText && <div className="promo-highlight" lang="bn" dir="auto">{highlightText}</div>}
+        </article>;
+        })}
+      </div>
+    </div>
+    {canEdit && <button className="promo-edit" type="button" onClick={onEdit}><Pencil size={14} /> Edit carousel</button>}
+    {slides.length > 1 && <>
+      <button className="promo-arrow promo-prev" aria-label="Previous promotion" onClick={() => showSlide(activeIndex - 1)}><ChevronLeft size={20} /></button>
+      <button className="promo-arrow promo-next" aria-label="Next promotion" onClick={() => showSlide(activeIndex + 1)}><ChevronRight size={20} /></button>
+      <div className="promo-indicators" aria-label="Choose promotion">
+        {slides.map((slide, index) => <button key={slide.id} className={activeIndex === index ? 'active' : ''} aria-label={`Show promotion ${index + 1}`} aria-current={activeIndex === index ? 'true' : undefined} onClick={() => showSlide(index)} />)}
+      </div>
+    </>}
+  </section>;
+}
+
+function ProductSection({
+  products: catalog, category, search, sortBy, dealsOnly, loading, searchLoading, loadingMore,
+  totalProducts, canLoadMore, error,
+  comparison, wishlist, onCategoryChange, onSortChange, onClearSearch, onClearDeals,
+  onCompare, onClearComparison, onLove, onCompareProduct, onAdd, onOpen, onLoadMore,
+}) {
+  return <section className="discover-section" id="discover">
+    <div className="section-heading">
+      <div><div className="eyebrow"><span /> THE GOOD STUFF</div><h2>Finds worth <em>keeping.</em></h2></div>
+      <span className="catalog-count">{catalog.length}{!dealsOnly && totalProducts > catalog.length ? ` of ${totalProducts}` : ''} {catalog.length === 1 ? 'find' : 'finds'}</span>
+    </div>
+    <div className="product-toolbar">
+      <div className="category-pills">
+        {categories.map((item) => <button key={item} className={category === item ? 'category-pill active' : 'category-pill'} aria-pressed={category === item} onClick={() => onCategoryChange(item)}>{item}</button>)}
+      </div>
+      <div className="product-toolbar-controls">
+        {search && <span className="active-search-indicator">Search: <b>{search}</b><button aria-label="Clear search" onClick={onClearSearch}><X size={13} /></button></span>}
+        {dealsOnly && <span className="active-search-indicator deals-indicator">Discounted <button aria-label="Clear discount filter" onClick={onClearDeals}><X size={13} /></button></span>}
+        <label className="sort-control"><span>Sort by</span><select value={sortBy} onChange={(event) => onSortChange(event.target.value)} aria-label="Sort products">
+          <option value="featured">Featured</option>
+          <option value="price-low">Price: low to high</option>
+          <option value="price-high">Price: high to low</option>
+          <option value="discount">Highest discount</option>
+        </select></label>
+      </div>
+    </div>
+    {comparison.length > 0 && <div className="compare-bar"><span><b>{comparison.length}</b> item{comparison.length > 1 ? 's' : ''} ready to compare</span><button onClick={onCompare}>Compare items <ArrowRight size={14} /></button><button className="compare-clear" onClick={onClearComparison}>Clear</button></div>}
+    <div className="catalog-heading">
+      <span>{search || category !== 'All finds' || dealsOnly
+        ? `${catalog.length} matching ${catalog.length === 1 ? 'product' : 'products'}`
+        : totalProducts > catalog.length ? `Showing ${catalog.length} of ${totalProducts} finds` : 'Shop all finds'}</span>
+      <span>{searchLoading ? <><span className="loading-dot" /> Updating results…</> : loading ? <><span className="loading-dot" /> Updating from the shop…</> : error && !catalog.length ? 'Catalog unavailable' : 'Thoughtfully picked for you'}</span>
+    </div>
+    {loading && !catalog.length && <div className="catalog-state"><span className="loading-dot" /><b>Finding the good stuff…</b></div>}
+    {error && !catalog.length && !loading && <div className="catalog-state catalog-error"><b>We couldn’t load the catalog.</b><span>{error}</span></div>}
+    {(!!catalog.length || loading || loadingMore) && <div className="product-grid">
+      {catalog.map((product, index) => <ProductCard key={product.id} product={product} index={index} isLoved={wishlist.includes(product.id)} isCompared={comparison.includes(product.id)} onLove={() => onLove(product.id)} onCompare={() => onCompareProduct(product.id)} onAdd={() => onAdd(product)} onOpen={() => onOpen(product)} />)}
+      {Array.from({ length: loadingMore ? 4 : loading && !catalog.length ? 8 : loading ? 4 : 0 }, (_, index) => <ProductCardSkeleton key={`skeleton-${index}`} />)}
+    </div>}
+    {!catalog.length && !loading && !error && <div className="empty-search"><Search size={25} /><b>No little treasures found</b><span>Try another search, category, or sort.</span></div>}
+    {canLoadMore && !searchLoading && <div className="catalog-load-more">
+      <span>{loadingMore ? 'Bringing in the next shelf…' : `${catalog.length} finds in view${!dealsOnly && totalProducts > catalog.length ? ` · ${totalProducts - catalog.length} more in the shop` : ''}`}</span>
+      <button className="button button-outline" type="button" onClick={onLoadMore} disabled={loadingMore}>
+        {loadingMore ? <><span className="loading-dot" /> Loading…</> : <>Load More (30) <ArrowRight size={15} /></>}
+      </button>
+    </div>}
+  </section>;
+}
+
+function ProductCardSkeleton() {
+  return <div className="product-card-skeleton" aria-hidden="true">
+    <div className="skeleton-media" />
+    <div className="skeleton-copy"><i /><i /><i /><b /></div>
+  </div>;
+}
+
+function ProductCard({ product, index, isLoved, isCompared, onLove, onCompare, onAdd, onOpen }) {
+  const [mediaIndex, setMediaIndex] = useState(0);
+  const media = productMediaFrom(product);
+  const discount = productDiscountPercent(product);
+  const activeMedia = media[mediaIndex];
+  useEffect(() => { setMediaIndex(0); }, [product.id]);
+  const changeMedia = (event, nextIndex) => {
+    event.stopPropagation();
+    setMediaIndex((nextIndex + media.length) % media.length);
+  };
+  return <motion.article className="product-card" initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-35px' }} transition={{ duration: 0.32, delay: (index % 4) * 0.04 }}>
+    <div className="product-image-wrap">
+      {activeMedia?.type === 'video' ? <div className="media-video-slide">
+        <video key={activeMedia.url} src={activeMedia.url} poster={activeMedia.poster || product.image || undefined} playsInline muted loop controls preload="metadata" aria-label={`${product.name} product video`} />
+        <span className="media-type-badge"><Video size={12} /> Product video</span>
+      </div> : activeMedia?.type === 'image' ? <button className="product-image-button" type="button" onClick={onOpen} aria-label={`View ${product.name}`}><img src={activeMedia.url} alt={product.name} loading="lazy" /></button> : <div className="media-placeholder"><Package size={28} /><span>Image coming soon</span></div>}
+      {media.some((item) => item.type === 'video') && activeMedia?.type !== 'video' && <span className="media-video-indicator"><Video size={12} /> Video</span>}
+      {media.length > 1 && <div className="media-carousel-controls">
+        <button className="media-arrow media-prev" type="button" aria-label="Previous product image" onClick={(event) => changeMedia(event, mediaIndex - 1)}><ChevronLeft size={16} /></button>
+        <button className="media-arrow media-next" type="button" aria-label="Next product image" onClick={(event) => changeMedia(event, mediaIndex + 1)}><ChevronRight size={16} /></button>
+        <div className="media-dots" aria-label="Product media">
+          {media.map((item, dotIndex) => <button key={`${item.type}:${item.url}`} type="button" className={mediaIndex === dotIndex ? 'active' : ''} aria-label={`Show ${item.type} ${dotIndex + 1} of ${media.length}`} aria-current={mediaIndex === dotIndex ? 'true' : undefined} onClick={(event) => changeMedia(event, dotIndex)} />)}
+        </div>
+      </div>}
+      <span className={`product-tag ${product.tag === 'Flash sale' ? 'tag-flash' : ''}`}>{product.tag === 'Flash sale' && <Zap size={11} />}{product.tag}{product.saleEndsAt && <FlashCountdown endsAt={product.saleEndsAt} />}</span>
+      {discount > 0 && <span className="discount-tag">-{discount}% OFF</span>}
+      <div className="product-actions">
+        <button type="button" className={isLoved ? 'round-action loved' : 'round-action'} onClick={onLove} aria-label={isLoved ? 'Remove from wishlist' : 'Add to wishlist'}><Heart size={16} fill={isLoved ? 'currentColor' : 'none'} /></button>
+        <button type="button" className={isCompared ? 'round-action compare-active' : 'round-action'} onClick={onCompare} aria-label={isCompared ? 'Remove from comparison' : 'Compare product'}><SlidersHorizontal size={15} /></button>
+      </div>
+    </div>
+    <div className="product-card-info">
+      <span className="product-category">{product.category}</span>
+      <button className="product-title" type="button" onClick={onOpen}>{product.name}</button>
+      <div className="product-meta">
+        <span className="product-rating"><Star size={12} fill="currentColor" /> {product.rating || 'New'} <small>({product.reviews || 0})</small></span>
+        {product.sold > 0 && <span className="sold-count">{product.sold.toLocaleString()} sold</span>}
+      </div>
+      <div className="product-price-row"><strong className="product-price">{formatPrice(product.price)}</strong>{product.oldPrice > product.price && <del>{formatPrice(product.oldPrice)}</del>}</div>
+      <div className="product-card-actions">
+        <button className="add-to-cart-button" type="button" onClick={onAdd}><Plus size={15} /> Add to cart</button>
+        <button className="view-details-button" type="button" onClick={onOpen}>Details <ArrowRight size={14} /></button>
+      </div>
+    </div>
+  </motion.article>;
+}
+
+function FlashCountdown({ endsAt }) {
+  const [remaining, setRemaining] = useState(Math.max(0, endsAt - Date.now()));
+  useEffect(() => {
+    const timer = setInterval(() => setRemaining(Math.max(0, endsAt - Date.now())), 1000);
+    return () => clearInterval(timer);
+  }, [endsAt]);
+  const hours = Math.floor(remaining / 3600000);
+  const minutes = Math.floor((remaining % 3600000) / 60000);
+  return <small className="flash-countdown">{hours}h {String(minutes).padStart(2, '0')}m</small>;
+}
+
+function Newsletter({ email, setEmail, subscribed, onSubscribe }) {
+  return <section className="newsletter"><div className="newsletter-icon"><Sparkles size={20} /></div><div><div className="eyebrow"><span /> THE OCCASIONAL GOOD THING</div><h2>A little joy in your inbox.</h2><p>New finds, maker stories, and the odd nice surprise. No noise.</p></div><form onSubmit={(event) => { event.preventDefault(); onSubscribe(); }}><input type="email" placeholder="Your email address" value={email} onChange={(event) => setEmail(event.target.value)} aria-label="Your email address" required /><button>{subscribed ? <><Check size={15} /> You’re on the list</> : <>Count me in <ArrowRight size={14} /></>}</button></form></section>;
+}
+
+function OrdersView({ tracking, setTracking, token, onNotify }) {
+  const [orders, setOrders] = useState([]);
+  const [trackedOrder, setTrackedOrder] = useState(null);
+  const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    if (!token) return;
+    apiRequest('/orders/mine', { token }).then(({ orders: result }) => setOrders(result)).catch((error) => onNotify(error.message));
+  }, [token]);
+  useEffect(() => {
+    if (!token || !tracking.trim() || ['delivered', 'cancelled'].includes(trackedOrder?.status)) return undefined;
+    let active = true;
+    let failed = false;
+    const refresh = () => apiRequest(`/orders/${encodeURIComponent(tracking.trim())}`, { token })
+      .then(({ order }) => { if (active) setTrackedOrder(order); })
+      .catch((error) => { failed = true; if (active) onNotify(error.message); });
+    const timer = setInterval(() => { if (!failed) refresh(); }, 15000);
+    return () => { active = false; clearInterval(timer); };
+  }, [token, tracking, trackedOrder?.status]);
+  const trackOrder = async () => {
+    if (!token) return onNotify('Sign in to track your orders.');
+    if (!tracking.trim()) return;
+    setLoading(true);
+    try {
+      const { order } = await apiRequest(`/orders/${encodeURIComponent(tracking.trim())}`, { token });
+      setTrackedOrder(order);
+    } catch (error) {
+      setTrackedOrder(null);
+      onNotify(error.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+  return <section className="portal-page"><div className="eyebrow"><span /> YOUR LITTLE CORNER</div><h1>Your <em>orders.</em></h1><p className="portal-lead">Good things are on their way. Keep an eye on them here.</p><div className="tracking-box"><div><span className="tracking-icon"><Truck size={19} /></span><div><b>Track an order</b><small>Enter your order ID to see where it is.</small></div></div><form onSubmit={(event) => { event.preventDefault(); trackOrder(); }}><input value={tracking} onChange={(event) => { setTracking(event.target.value); setTrackedOrder(null); }} placeholder="e.g. KK-20481" /><button className="button button-dark" disabled={loading}>{loading ? 'Checking…' : <>Track <ArrowRight size={14} /></>}</button></form>{trackedOrder && <div className="tracking-result"><span className="tracking-dot" /> {trackedOrder.code} · {trackedOrder.status.replaceAll('_', ' ')}</div>}</div><div className="portal-heading"><h2>Recent orders</h2></div><div className="order-list">{orders.map((order) => <div className="order-card" key={order.code}><div className="order-thumb"><Package size={21} /></div><div className="order-summary"><b>{order.items.map((item) => item.name).join(', ')}</b><span>{order.code} <i /> {new Date(order.createdAt).toLocaleDateString()}</span></div><span className={`status-chip ${order.status === 'delivered' ? 'status-done' : 'status-way'}`}>{order.status.replaceAll('_', ' ')}</span><b>{formatPrice(order.total)}</b></div>)}{!orders.length && <p className="empty-search">{token ? 'No orders yet.' : 'Sign in to see and track your orders.'}</p>}</div><div className="reward-callout"><span><Sparkles size={18} /></span><div><b>Your deliveries bring a little surprise.</b><p>Eligible OTP-verified deliveries can earn cashback in your wallet.</p></div><ArrowRight size={17} /></div></section>;
+}
+
+function WalletView({ token, onNotify, onSignIn }) {
+  const [account, setAccount] = useState(null);
+  useEffect(() => {
+    if (token) apiRequest('/auth/me', { token }).then(setAccount).catch((error) => { setAccount(null); onNotify(error.message); });
+  }, [token]);
+  const walletUser = account?.user;
+  return <section className="portal-page"><div className="eyebrow"><span /> YOUR LITTLE CORNER</div><h1>Your <em>wallet.</em></h1><p className="portal-lead">A little thank-you for shopping thoughtfully.</p><div className="wallet-layout"><div className="wallet-card"><span><Wallet size={17} /> KENAKATA WALLET</span><small>AVAILABLE BALANCE</small><strong>{formatPrice(walletUser?.walletBalance || 0)}<span>.00</span></strong><div><span>••••  ••••  ••••  2048</span><span><Sparkles size={14} /> Cashback rewards</span></div></div><div className="wallet-note"><ShieldCheck size={20} /><b>Safe, secure, yours.</b><p>Your wallet balance reflects confirmed delivery rewards.</p>{!token && <button className="text-link" onClick={onSignIn}>Sign in to view your wallet <ArrowRight size={14} /></button>}</div></div><div className="portal-heading"><h2>Recent activity</h2></div><div className="transaction-list">{(account?.transactions || []).map((transaction) => <div key={transaction._id}><span className={`transaction-mark ${transaction.type === 'cashback' ? 'earned' : 'spent'}`}><Sparkles size={15} /></span><span><b>{transaction.description}</b><small>{new Date(transaction.createdAt).toLocaleDateString()}</small></span><strong>{transaction.type === 'cashback' ? '+' : '−'} {formatPrice(transaction.amount)}</strong></div>)}{token && !account?.transactions?.length && <p className="empty-search">Your wallet activity will appear here.</p>}</div></section>;
+}
+
+function AdminView({
+  products: catalog, token, authorizedAdminKey, onAdminAuthorized, onOpenCarouselManager,
+  onOpen, onNotify, onProductSaved,
+}) {
+  const [tab, setTab] = useState('Overview');
+  const [adminKey, setAdminKey] = useState('');
+  const [authorizedKey, setAuthorizedKey] = useState(authorizedAdminKey);
+  const [analytics, setAnalytics] = useState(null);
+  const [adminProducts, setAdminProducts] = useState(catalog);
+  const [adminOrders, setAdminOrders] = useState([]);
+  const [deliveryOtps, setDeliveryOtps] = useState({});
+  const [analyticsProduct, setAnalyticsProduct] = useState(null);
+  const [addProductOpen, setAddProductOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState(null);
+  const request = (path, options = {}) => apiRequest(path, { ...options, adminKey: authorizedKey });
+  const loadAdminData = async (key) => {
+    const [stats, listing, orders] = await Promise.all([
+      apiRequest('/admin/analytics', { adminKey: key }),
+      apiRequest('/admin/products', { adminKey: key }),
+      apiRequest('/admin/orders', { adminKey: key }),
+    ]);
+    setAuthorizedKey(key);
+    onAdminAuthorized(key);
+    setAnalytics(stats);
+    setAdminProducts(listing.items.map(productFromApi));
+    setAdminOrders(orders.orders);
+  };
+  const patchProduct = async (product, changes) => {
+    try {
+      const { product: updated } = await request(`/admin/products/${product.id}`, { method: 'PATCH', body: JSON.stringify(changes) });
+      setAdminProducts((current) => current.map((item) => item.id === product.id ? productFromApi(updated) : item));
+      onProductSaved(updated, false, product);
+      onNotify(`${product.name} updated.`);
+    } catch (error) { onNotify(error.message); }
+  };
+  const uploadImage = async (file) => {
+    const result = await uploadAdminImage(file, authorizedKey);
+    onNotify('Optimized WebP image uploaded to Cloudinary.');
+    return result.url;
+  };
+  const saveProduct = async (payload, productToEdit) => {
+    try {
+      const { product } = productToEdit
+        ? await request(`/admin/products/${productToEdit.id}`, { method: 'PATCH', body: JSON.stringify(payload) })
+        : await request('/admin/products', { method: 'POST', body: JSON.stringify(payload) });
+      const normalized = productFromApi(product);
+      setAdminProducts((current) => productToEdit
+        ? current.map((item) => item.id === productToEdit.id ? normalized : item)
+        : [normalized, ...current.filter((item) => item.id !== normalized.id)]);
+      setAddProductOpen(false);
+      setEditingProduct(null);
+      onProductSaved(product, !productToEdit, productToEdit);
+      onNotify(productToEdit ? `${product.name} saved.` : 'Product created.');
+    } catch (error) {
+      onNotify(error.message);
+      throw error;
+    }
+  };
+  const deleteProduct = async (product) => {
+    if (!window.confirm(`Permanently delete ${product.name}?`)) return;
+    try {
+      await request(`/admin/products/${product.id}`, { method: 'DELETE' });
+      setAdminProducts((current) => current.filter((entry) => entry.id !== product.id));
+      onNotify('Product deleted.');
+    } catch (error) { onNotify(error.message); }
+  };
+  const verifyDelivery = async (order) => {
+    try {
+      const { cashback } = await request(`/orders/${encodeURIComponent(order.code)}/verify-delivery`, {
+        method: 'POST',
+        body: JSON.stringify({ otp: deliveryOtps[order.code] || '' }),
+      });
+      onNotify(`Delivery verified. ৳${cashback.toLocaleString()} cashback credited.`);
+      await loadAdminData(authorizedKey);
+    } catch (error) { onNotify(error.message); }
+  };
+  useEffect(() => {
+    if (!authorizedKey) setAdminProducts(catalog);
+  }, [authorizedKey, catalog]);
+  useEffect(() => {
+    if (authorizedAdminKey && authorizedAdminKey !== authorizedKey) setAuthorizedKey(authorizedAdminKey);
+  }, [authorizedAdminKey, authorizedKey]);
+  useEffect(() => {
+    if (authorizedKey && !analytics) loadAdminData(authorizedKey).catch((error) => onNotify(error.message));
+  }, [authorizedKey]);
+  useEffect(() => {
+    if (!authorizedKey) return undefined;
+    const timer = setInterval(() => loadAdminData(authorizedKey).catch((error) => onNotify(error.message)), 30000);
+    return () => clearInterval(timer);
+  }, [authorizedKey]);
+  const chartData = analytics?.dailyRevenue?.map(({ _id, revenue }) => ({ day: _id.slice(5), sales: revenue })) || [];
+  return <section className="admin-page"><div className="admin-top"><div><div className="eyebrow"><span /> THE BACKSTAGE</div><h1>Admin <em>studio.</em></h1></div><button className="button button-outline" onClick={onOpenCarouselManager}><Sparkles size={15} /> Carousel manager</button></div>{!authorizedKey ? <form className="admin-access" onSubmit={(event) => { event.preventDefault(); loadAdminData(adminKey).catch((error) => onNotify(error.message)); }}><label>Admin API key<input type="password" autoComplete="current-password" value={adminKey} onChange={(event) => setAdminKey(event.target.value)} required /></label><button className="button button-dark">Open admin studio <ArrowRight size={14} /></button></form> : <><div className="admin-tabs">{['Overview','Products','Orders'].map((item) => <button key={item} className={tab === item ? 'active' : ''} onClick={() => setTab(item)}>{item}</button>)}<span><span className="live-dot" /> CONNECTED</span></div>
+    {tab === 'Overview' && analytics && <><div className="metric-grid"><Metric label="Sales today" value={formatPrice(analytics.todaySales)} change="paid orders" icon={Wallet} /><Metric label="Revenue this month" value={formatPrice(analytics.monthlyRevenue)} change="paid orders" icon={ArrowUpRight} /><Metric label="Orders this month" value={analytics.monthlyOrderVolume.toLocaleString()} change="all statuses" icon={Package} /><Metric label="Active products" value={adminProducts.filter((product) => product.visible).length.toLocaleString()} change="visible now" icon={Sparkles} /></div><div className="analytics-grid"><div className="chart-card"><div className="chart-heading"><div><span>REVENUE OVERVIEW</span><h3>Last 30 days</h3></div></div><div className="chart-legend"><i /> Sales <strong>{formatPrice(analytics.monthlyRevenue)}</strong><span>verified paid orders</span></div><div className="chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={chartData} margin={{ top: 10, right: 3, left: -25, bottom: 0 }}><defs><linearGradient id="salesFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#64896d" stopOpacity={0.19} /><stop offset="95%" stopColor="#64896d" stopOpacity={0} /></linearGradient></defs><CartesianGrid vertical={false} stroke="#e9ede8" strokeDasharray="3 5" /><XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill: '#9aa39a', fontSize: 11 }} /><Tooltip formatter={(value) => [formatPrice(value), 'Revenue']} /><Area type="monotone" dataKey="sales" stroke="#64896d" strokeWidth={2.6} fill="url(#salesFill)" /></AreaChart></ResponsiveContainer></div></div><div className="top-products"><div className="chart-heading"><div><span>PRODUCT SPOTLIGHT</span><h3>Top sellers</h3></div><button onClick={() => setTab('Products')}>See all <ArrowRight size={13} /></button></div>{analytics.topProducts.map((item, index) => { const product = adminProducts.find((entry) => entry.id === item._id); return <button className="spotlight-row" key={item._id} onClick={async () => { try {     const growth = await request(`/admin/products/${item._id}/analytics`); setAnalyticsProduct({ ...productFromApi(growth.product), sold: growth.totalUnitsSold, stock: growth.inventory, interestHistory: growth.interest.map((point) => ({ day: point._id.slice(5), interest: point.views })) }); } catch (error) { onNotify(error.message); } }}><span className="spotlight-rank">0{index + 1}</span><img src={product?.image || ''} alt="" /><span><b>{item.name}</b><small>{item.unitsSold} sold · {item.stock} in stock</small></span><strong>{item.unitsSold}<ArrowUpRight size={12} /></strong></button>; })}</div></div>{analyticsProduct && <ProductGrowth product={analyticsProduct} onClose={() => setAnalyticsProduct(null)} />}<div className="admin-footnote"><ShieldCheck size={15} /> Analytics reflect orders recorded in the database.</div></>}
+    {tab === 'Products' && <div className="inventory-card">
+      <div className="inventory-heading">
+        <div><h3>Your lovely inventory</h3><span>Changes are saved directly to the catalog.</span></div>
+        <button className="button button-outline" onClick={() => { setEditingProduct(null); setAddProductOpen((open) => !open); }}><Plus size={14} /> Add product</button>
+      </div>
+      {(addProductOpen || editingProduct) && <AdminProductForm
+        key={editingProduct?.id || 'new-product'}
+        product={editingProduct}
+        onUploadImage={uploadImage}
+        onCancel={() => { setAddProductOpen(false); setEditingProduct(null); }}
+        onSave={(payload) => saveProduct(payload, editingProduct)}
+      />}
+      <div className="inventory-table">
+        <div className="inventory-row inventory-labels"><span>PRODUCT</span><span>PRICE</span><span>STOCK</span><span>UNITS SOLD</span><span>VISIBILITY</span></div>
+        {adminProducts.map((product) => <div className="inventory-row" key={product.id}>
+          <button className="inventory-product" onClick={() => onOpen(product)}><img src={product.image} alt="" /><span><b>{product.name}</b><small>{product.category}</small></span></button>
+          <label className="inventory-edit"><span className="sr-only">Price for {product.name}</span><input type="number" min="1" defaultValue={product.price} onBlur={(event) => { const price = Number(event.target.value); if (price > 0 && price !== product.price) patchProduct(product, { price }); }} /><small>৳</small></label>
+          <label className="inventory-edit"><span className="sr-only">Stock for {product.name}</span><input type="number" min="0" defaultValue={product.stock} onBlur={(event) => { const stock = Number(event.target.value); if (stock >= 0 && stock !== product.stock) patchProduct(product, { stock }); }} /><small>units</small></label>
+          <span>{product.sold}<small>total sold</small></span>
+          <div className="inventory-actions">
+            <button className="sale-toggle" onClick={() => { setAddProductOpen(false); setEditingProduct(product); }}>Edit details</button>
+            <button className={product.visible === false ? 'visibility-toggle off' : 'visibility-toggle'} onClick={() => patchProduct(product, { visible: product.visible === false })}><i />{product.visible === false ? 'Hidden' : 'Visible'}</button>
+            <button className="sale-toggle" onClick={() => { const startsAt = new Date(); const endsAt = new Date(Date.now() + 60 * 60 * 1000); const active = !product.flashSale?.active; const price = Math.max(1, Math.floor(product.price * 0.9)); patchProduct(product, { flashSale: { active, price, startsAt, endsAt } }); }}>{product.flashSale?.active ? 'Pause sale' : 'Flash sale'}</button>
+            <button className="sale-toggle" onClick={() => deleteProduct(product)}>Delete</button>
+          </div>
+        </div>)}
+      </div>
+    </div>}
+    {tab === 'Orders' && <div className="inventory-card order-admin"><div className="inventory-heading"><div><h3>Orders coming through</h3><span>Delivery completion remains OTP protected.</span></div></div>{adminOrders.map((order) => <div className="admin-order-row" key={order.code}><b>{order.code}</b><span>{formatPrice(order.total)}</span><select aria-label={`Update status for ${order.code}`} value={order.status} onChange={(event) => request(`/admin/orders/${order.code}`, { method: 'PATCH', body: JSON.stringify({ status: event.target.value }) }).then(() => { onNotify(`${order.code} updated.`); loadAdminData(authorizedKey).catch((error) => onNotify(error.message)); }).catch((error) => onNotify(error.message))}><option value="processing">Processing</option><option value="shipped">Shipped</option><option value="out_for_delivery">Out for delivery</option><option value="cancelled">Cancelled</option><option value="delivered" disabled>Delivered (OTP)</option></select><select aria-label={`Payment status for ${order.code}`} value={order.paymentStatus} onChange={(event) => request(`/admin/orders/${order.code}`, { method: 'PATCH', body: JSON.stringify({ paymentStatus: event.target.value }) }).then(() => { onNotify(`${order.code} payment status updated.`); loadAdminData(authorizedKey).catch((error) => onNotify(error.message)); }).catch((error) => onNotify(error.message))}><option value="pending">Payment pending</option><option value="paid">Verified paid</option><option value="failed">Payment failed</option><option value="refunded" disabled>Refunded</option></select>{order.status === 'out_for_delivery' && <div className="delivery-verify"><input inputMode="numeric" maxLength="6" placeholder="6-digit OTP" aria-label={`Delivery OTP for ${order.code}`} value={deliveryOtps[order.code] || ''} onChange={(event) => setDeliveryOtps((state) => ({ ...state, [order.code]: event.target.value.replace(/\D/g, '').slice(0, 6) }))} /><button className="button button-dark" onClick={() => verifyDelivery(order)}>Verify delivery</button></div>}</div>)}</div>}
+    </>}
+  </section>;
+}
+
+function AdminProductForm({ product, onUploadImage, onCancel, onSave }) {
+  const initialMedia = product ? productMediaFrom(product) : [];
+  const [fields, setFields] = useState({
+    name: product?.name || '',
+    slug: product?.slug || '',
+    description: product?.description || '',
+    category: product?.category || '',
+    price: product ? String(product.price) : '',
+    stock: product ? String(product.stock) : '0',
+    visible: product?.visible !== false,
+    originalPrice: product?.originalPrice ?? product?.compareAtPrice ?? product?.oldPrice ?? '',
+    discountPercent: product?.discountPercent ?? '',
+  });
+  const [media, setMedia] = useState(initialMedia);
+  const [imageUrl, setImageUrl] = useState('');
+  const [videoUrl, setVideoUrl] = useState(product?.videoUrl || initialMedia.find((item) => item.type === 'video')?.url || '');
+  const [pricingMode, setPricingMode] = useState(
+    Number(product?.originalPrice || product?.compareAtPrice || product?.oldPrice) > Number(product?.price)
+      ? 'original'
+      : 'percent',
+  );
+  const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const images = media.filter((item) => item.type === 'image');
+  const galleryVideo = media.find((item) => item.type === 'video');
+  const currentPrice = Number(fields.price);
+  const enteredPercent = Number(fields.discountPercent);
+  const originalPrice = pricingMode === 'percent'
+    ? enteredPercent > 0 && enteredPercent < 100 && currentPrice > 0
+      ? Math.round(currentPrice / (1 - enteredPercent / 100))
+      : 0
+    : Number(fields.originalPrice);
+  const previewDiscount = originalPrice > currentPrice && currentPrice > 0
+    ? Math.round((1 - currentPrice / originalPrice) * 100)
+    : 0;
+
+  const updateField = (key, value) => setFields((current) => ({ ...current, [key]: value }));
+  const addImage = (url) => {
+    setMedia((current) => current.some((item) => item.type === 'image' && item.url === url)
+      ? current
+      : [...current, { type: 'image', url }]);
+  };
+  const addImageUrl = () => {
+    setError('');
+    if (images.length >= 20) {
+      setError('A product gallery can contain up to 20 images.');
+      return;
+    }
+    try {
+      const parsed = new URL(imageUrl.trim());
+      if (parsed.protocol !== 'https:' || parsed.hostname !== 'res.cloudinary.com'
+        || !parsed.pathname.includes('/image/upload/') || !parsed.pathname.toLowerCase().endsWith('.webp')) {
+        throw new Error('Use an HTTPS Cloudinary WebP image URL.');
+      }
+      addImage(parsed.href);
+      setImageUrl('');
+    } catch (validationError) {
+      setError(validationError.message || 'Enter a valid Cloudinary WebP URL.');
+    }
+  };
+  const uploadImages = async (event) => {
+    const files = Array.from(event.currentTarget.files || []);
+    event.currentTarget.value = '';
+    if (!files.length) return;
+    setError('');
+    const remainingSlots = Math.max(0, 20 - images.length);
+    if (!remainingSlots) {
+      setError('A product gallery can contain up to 20 images.');
+      return;
+    }
+    if (files.length > remainingSlots) setError(`Only ${remainingSlots} more image${remainingSlots === 1 ? '' : 's'} can be added.`);
+    const filesToUpload = files.slice(0, remainingSlots);
+    setUploading(true);
+    try {
+      for (const file of filesToUpload) {
+        const uploadedUrl = await onUploadImage(file);
+        addImage(uploadedUrl);
+      }
+    } catch (uploadError) {
+      setError(uploadError.message);
+    } finally {
+      setUploading(false);
+    }
+  };
+  const addVideo = () => {
+    setError('');
+    try {
+      const parsed = new URL(videoUrl.trim());
+      if (parsed.protocol !== 'https:') throw new Error('Product video links must use HTTPS.');
+      const url = parsed.href;
+      setMedia((current) => {
+        const existingIndex = current.findIndex((item) => item.type === 'video');
+        const nextVideo = { type: 'video', url, poster: current.find((item) => item.type === 'image')?.url };
+        if (existingIndex < 0) return [...current, nextVideo];
+        return current.map((item, index) => index === existingIndex ? { ...item, ...nextVideo } : item);
+      });
+      setVideoUrl(url);
+    } catch (validationError) {
+      setError(validationError.message || 'Enter a valid HTTPS video URL.');
+    }
+  };
+  const removeVideo = () => {
+    setVideoUrl('');
+    setMedia((current) => current.filter((item) => item.type !== 'video'));
+  };
+  const moveMedia = (index, offset) => {
+    setMedia((current) => {
+      const target = index + offset;
+      if (target < 0 || target >= current.length) return current;
+      const reordered = [...current];
+      [reordered[index], reordered[target]] = [reordered[target], reordered[index]];
+      return reordered;
+    });
+  };
+  const removeMedia = (index) => {
+    const item = media[index];
+    setMedia((current) => current.filter((_, itemIndex) => itemIndex !== index));
+    if (item?.type === 'video' && item.url === videoUrl) setVideoUrl('');
+  };
+  const submit = async (event) => {
+    event.preventDefault();
+    setError('');
+    if (!images.length) {
+      setError('Add at least one Cloudinary WebP product image.');
+      return;
+    }
+    if (pricingMode === 'percent' && fields.discountPercent !== ''
+      && (!Number.isInteger(enteredPercent) || enteredPercent < 0 || enteredPercent > 99)) {
+      setError('Discount must be a whole percentage from 0 to 99.');
+      return;
+    }
+    const price = Number(fields.price);
+    let submittedMedia = media;
+    let submittedVideoUrl = null;
+    if (videoUrl.trim()) {
+      try {
+        const parsedVideo = new URL(videoUrl.trim());
+        if (parsedVideo.protocol !== 'https:') throw new Error('Product video links must use HTTPS.');
+        submittedVideoUrl = parsedVideo.href;
+        const videoIndex = submittedMedia.findIndex((item) => item.type === 'video');
+        const videoItem = { type: 'video', url: submittedVideoUrl, poster: images[0]?.url };
+        submittedMedia = videoIndex < 0
+          ? [...submittedMedia, videoItem]
+          : submittedMedia.map((item, index) => index === videoIndex ? { ...item, ...videoItem } : item);
+      } catch (validationError) {
+        setError(validationError.message || 'Enter a valid HTTPS video URL.');
+        return;
+      }
+    } else {
+      submittedMedia = submittedMedia.filter((item) => item.type !== 'video');
+    }
+    const payload = {
+      name: fields.name.trim(),
+      slug: fields.slug.trim(),
+      description: fields.description.trim(),
+      category: fields.category.trim(),
+      price,
+      stock: Number(fields.stock),
+      visible: fields.visible,
+      images: images.map((item) => item.url),
+      media: submittedMedia,
+      videoUrl: submittedVideoUrl,
+    };
+    if (pricingMode === 'percent') {
+      const percent = Number(fields.discountPercent);
+      if (percent > 0) payload.discountPercent = percent;
+      else if (product) {
+        payload.originalPrice = null;
+        payload.compareAtPrice = null;
+        payload.discountPercent = 0;
+      }
+    } else if (Number(fields.originalPrice) > price) {
+      payload.originalPrice = Number(fields.originalPrice);
+      payload.compareAtPrice = Number(fields.originalPrice);
+    } else if (product) {
+      payload.originalPrice = null;
+      payload.compareAtPrice = null;
+      payload.discountPercent = 0;
+    }
+    setSaving(true);
+    try {
+      await onSave(payload);
+    } catch (saveError) {
+      setError(saveError.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return <form className="product-create-form product-editor" onSubmit={submit}>
+    <div className="product-editor-heading">
+      <div><h4>{product ? `Edit ${product.name}` : 'Create a product'}</h4><span>Images are optimized to WebP in Cloudinary. All prices are in BDT.</span></div>
+      <button className="icon-button" type="button" onClick={onCancel} aria-label="Close product editor"><X size={17} /></button>
+    </div>
+    <label>Product name<input value={fields.name} onChange={(event) => updateField('name', event.target.value)} required maxLength={160} /></label>
+    <label>URL slug<input value={fields.slug} onChange={(event) => updateField('slug', event.target.value)} required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={180} /></label>
+    <label>Category<input value={fields.category} onChange={(event) => updateField('category', event.target.value)} required maxLength={80} /></label>
+    <label>Price (BDT)<input type="number" min="1" step="1" value={fields.price} onChange={(event) => updateField('price', event.target.value)} required /></label>
+    <label>Stock<input type="number" min="0" step="1" value={fields.stock} onChange={(event) => updateField('stock', event.target.value)} required /></label>
+    <label className="product-description-field">Description<textarea value={fields.description} onChange={(event) => updateField('description', event.target.value)} maxLength={5000} /></label>
+    <fieldset className="admin-media-fieldset">
+      <legend>Product gallery</legend>
+      <label className="admin-file-input">Upload images to Cloudinary<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple onChange={uploadImages} disabled={uploading} /></label>
+      <div className="admin-url-add">
+        <input type="url" value={imageUrl} onChange={(event) => setImageUrl(event.target.value)} placeholder="https://res.cloudinary.com/…/image/upload/…webp" aria-label="Cloudinary WebP image URL" />
+        <button className="button button-outline" type="button" onClick={addImageUrl}>Add image</button>
+      </div>
+      {uploading && <span className="upload-confirm"><span className="loading-dot" /> Uploading images…</span>}
+      <ol className="admin-media-list">
+        {media.map((item, index) => <li key={`${item.type}:${item.url}`}>
+          <span className="admin-media-preview">{item.type === 'image' ? <img src={item.url} alt="" /> : <span><Video size={18} /><small>Video</small></span>}</span>
+          <span className="admin-media-copy"><b>{item.type === 'image' ? 'Product image' : 'Product video'}</b><small>{item.url}</small></span>
+          <span className="admin-media-actions">
+            <button type="button" className="icon-button" disabled={index === 0} onClick={() => moveMedia(index, -1)} aria-label={`Move media ${index + 1} up`}><ChevronDown size={15} className="rotate-chevron" /></button>
+            <button type="button" className="icon-button" disabled={index === media.length - 1} onClick={() => moveMedia(index, 1)} aria-label={`Move media ${index + 1} down`}><ChevronDown size={15} /></button>
+            <button type="button" className="icon-button" disabled={item.type === 'image' && images.length <= 1} onClick={() => removeMedia(index)} aria-label={`Remove media ${index + 1}`}><X size={15} /></button>
+          </span>
+        </li>)}
+      </ol>
+      {!media.length && <span className="admin-media-empty">Add a Cloudinary image to create the product gallery.</span>}
+    </fieldset>
+    <fieldset className="admin-media-fieldset admin-video-fieldset">
+      <legend>Optional product video</legend>
+      <div className="admin-url-add">
+        <input type="url" value={videoUrl} onChange={(event) => setVideoUrl(event.target.value)} placeholder="https://…/product-demo.mp4" aria-label="HTTPS product video URL" />
+        <button className="button button-outline" type="button" onClick={addVideo}>Add / update video</button>
+      </div>
+      {galleryVideo && <div className="admin-video-preview">
+        <video src={galleryVideo.url} poster={galleryVideo.poster || images[0]?.url} controls playsInline muted loop preload="metadata" aria-label="Product video preview" />
+        <button className="text-link" type="button" onClick={removeVideo}>Remove video <X size={13} /></button>
+      </div>}
+      <small className="admin-field-note">Video upload is not enabled on the existing Cloudinary endpoint; paste an HTTPS video URL.</small>
+    </fieldset>
+    <fieldset className="admin-media-fieldset admin-pricing-fieldset">
+      <legend>Discount pricing</legend>
+      <div className="admin-pricing-inputs">
+        <label>Original / compare-at price (BDT)<input type="number" min="0" step="1" value={fields.originalPrice} onChange={(event) => { setPricingMode('original'); updateField('originalPrice', event.target.value); }} placeholder="Optional" /></label>
+        <label>Discount (%)<input type="number" min="0" max="99" step="1" value={fields.discountPercent} onChange={(event) => { setPricingMode('percent'); updateField('discountPercent', event.target.value); }} placeholder="Optional" /></label>
+      </div>
+      <div className="discount-preview" aria-live="polite">
+        {previewDiscount > 0
+          ? <><b>{previewDiscount}% off</b><span>{formatPrice(currentPrice)} instead of {formatPrice(originalPrice)}</span></>
+          : <span>No discount set</span>}
+      </div>
+    </fieldset>
+    <label className="product-visible-toggle"><input type="checkbox" checked={fields.visible} onChange={(event) => updateField('visible', event.target.checked)} /> Visible in the storefront</label>
+    {error && <p className="form-error product-form-error" role="alert">{error}</p>}
+    <div className="product-editor-actions">
+      <button className="button button-dark" type="submit" disabled={saving || uploading}>{saving ? 'Saving product…' : product ? 'Save product changes' : 'Create product'}</button>
+      <button className="button button-outline" type="button" onClick={onCancel}>Cancel</button>
+    </div>
+  </form>;
+}
+
+function CarouselManagerPage({
+  adminKey, onAdminKeyChange, slides: storefrontSlides, onSaved, onNotify, onUploadImage,
+  onBackToStore, onBackToAdmin,
+}) {
+  const [accessKey, setAccessKey] = useState(adminKey);
+  const [slides, setSlides] = useState(storefrontSlides);
+  const [loading, setLoading] = useState(Boolean(adminKey));
+  const [saving, setSaving] = useState(false);
+  const [uploadingId, setUploadingId] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!adminKey) {
+      setSlides(storefrontSlides);
+      setLoading(false);
+      return undefined;
+    }
+    let active = true;
+    setLoading(true);
+    setError('');
+    apiRequest('/admin/carousel', { adminKey })
+      .then(({ slides: result }) => { if (active) setSlides(carouselSlidesFromApi(result)); })
+      .catch((requestError) => {
+        if (active) {
+          setError(requestError.message);
+          onNotify(requestError.message);
+          onAdminKeyChange('');
+        }
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [adminKey]);
+
+  const updateSlide = (id, changes) => setSlides((current) => current.map((slide) => (
+    slide.id === id ? { ...slide, ...changes } : slide
+  )));
+  const updateAction = (slide, actionType) => updateSlide(slide.id, {
+    actionType,
+    dealsOnly: actionType === 'deals',
+    ...(actionType !== 'category' ? { category: '', actionValue: actionType === 'link' ? slide.actionValue : '' } : {}),
+  });
+  const moveSlide = (index, direction) => setSlides((current) => {
+    const destination = index + direction;
+    if (destination < 0 || destination >= current.length) return current;
+    const next = [...current];
+    [next[index], next[destination]] = [next[destination], next[index]];
+    return next;
+  });
+  const addSlide = () => {
+    if (slides.length >= 8) return;
+    setSlides((current) => [...current, {
+      id: `slide-${Date.now()}`,
+      image: '',
+      badge: 'নতুন আয়োজন',
+      title: 'নতুন প্রচার বার্তা',
+      description: 'আপনার প্রচারের বার্তা এখানে লিখুন।',
+      showOverlay: true,
+      showButton: true,
+      showBadge: true,
+      active: true,
+      ctaLabel: 'এখনই দেখুন',
+      actionType: 'shop',
+      actionValue: '',
+      highlightText: 'বাংলাদেশি প্ল্যাটফর্ম',
+      discountPercent: 0,
+      dealsOnly: false,
+      category: '',
+    }]);
+  };
+  const uploadBackground = async (slideId, file, input) => {
+    if (!file) return;
+    setUploadingId(slideId);
+    setError('');
+    try {
+      const { url } = await onUploadImage(file);
+      updateSlide(slideId, { image: url });
+      onNotify('Banner image optimized and uploaded to Cloudinary.');
+    } catch (uploadError) {
+      setError(uploadError.message);
+      onNotify(uploadError.message);
+    } finally {
+      setUploadingId('');
+      input.value = '';
+    }
+  };
+  const saveSlides = async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    setError('');
+    try {
+      const { slides: savedSlides } = await apiRequest('/admin/carousel', {
+        method: 'PUT',
+        adminKey,
+        body: JSON.stringify({ slides }),
+      });
+      const normalized = carouselSlidesFromApi(savedSlides);
+      setSlides(normalized);
+      onSaved(normalized);
+      onNotify('Homepage carousel saved.');
+    } catch (saveError) {
+      setError(saveError.message);
+      onNotify(saveError.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return <section className="carousel-manager-page" aria-labelledby="carousel-manager-title">
+    <div className="carousel-manager-top">
+      <div>
+        <div className="eyebrow"><span /> STORE FRONT · CONTENT</div>
+        <h1 id="carousel-manager-title">Carousel <em>manager.</em></h1>
+        <p>বাংলা প্রচার বার্তা, ব্যানার এবং হোমপেজের স্লাইড এক জায়গা থেকে সাজান।</p>
+      </div>
+      <div className="carousel-manager-nav">
+        <button className="button button-outline" type="button" onClick={onBackToStore}><ArrowRight className="back-arrow" size={15} /> Back to Storefront</button>
+        <button className="button button-dark" type="button" onClick={onBackToAdmin}><LayoutDashboard size={15} /> Back to Admin</button>
+      </div>
+    </div>
+    {!adminKey ? <form className="carousel-access-card" onSubmit={(event) => {
+      event.preventDefault();
+      setError('');
+      onAdminKeyChange(accessKey.trim());
+      setLoading(true);
+    }}>
+      <span className="carousel-access-icon"><ShieldCheck size={20} /></span>
+      <div><h2>Admin access required</h2><p>Use your existing Admin API key to manage homepage slides.</p></div>
+      <label>Admin API key<input type="password" autoComplete="current-password" value={accessKey} onChange={(event) => setAccessKey(event.target.value)} required /></label>
+      <button className="button button-dark" type="submit" disabled={loading}>{loading ? 'Checking access…' : 'Open carousel editor'} <ArrowRight size={15} /></button>
+    </form> : loading ? <div className="carousel-manager-loading"><span className="loading-dot" /> Loading saved slides…</div> : <form className="carousel-manager-form" onSubmit={saveSlides}>
+      <div className="carousel-manager-summary">
+        <div><b>{slides.length} / 8</b><span>slides · <b>{slides.filter((slide) => slide.active).length}</b> active on storefront</span></div>
+        <button className="button button-outline" type="button" onClick={addSlide} disabled={slides.length >= 8}><Plus size={15} /> Add slide</button>
+      </div>
+      {slides.map((slide, index) => <article className={`carousel-editor-card ${slide.active ? '' : 'is-inactive'}`} key={slide.id}>
+        <div className="carousel-editor-card-heading">
+          <div><span className="carousel-slide-number">0{index + 1}</span><div><h2>{slide.title || 'Untitled slide'}</h2><small>{slide.active ? 'Shown on storefront' : 'Saved as inactive'}</small></div></div>
+          <div className="carousel-editor-order">
+            <button type="button" className="icon-button" aria-label={`Move slide ${index + 1} up`} disabled={index === 0} onClick={() => moveSlide(index, -1)}><ChevronUp size={17} /></button>
+            <button type="button" className="icon-button" aria-label={`Move slide ${index + 1} down`} disabled={index === slides.length - 1} onClick={() => moveSlide(index, 1)}><ChevronDown size={17} /></button>
+            <button type="button" className="icon-button" aria-label={`Delete slide ${index + 1}`} disabled={slides.length <= 1} onClick={() => setSlides((current) => current.filter((entry) => entry.id !== slide.id))}><X size={16} /></button>
+          </div>
+        </div>
+        <div className="carousel-editor-layout">
+          <div className="carousel-editor-fields">
+            <label className="carousel-editor-image-field">Background image URL
+              <input type="url" value={slide.image} onChange={(event) => updateSlide(slide.id, { image: event.target.value })} placeholder="https://…/banner.webp" />
+            </label>
+            <label className="admin-file-input carousel-image-upload"><Upload size={15} /> {uploadingId === slide.id ? 'Uploading image…' : 'Upload background to Cloudinary'}
+              <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" disabled={uploadingId === slide.id} onChange={(event) => uploadBackground(slide.id, event.target.files?.[0], event.currentTarget)} />
+            </label>
+            <div className="carousel-editor-toggles">
+              <label><input type="checkbox" checked={slide.active} onChange={(event) => updateSlide(slide.id, { active: event.target.checked })} /> Active slide</label>
+              <label><input type="checkbox" checked={slide.showOverlay} onChange={(event) => updateSlide(slide.id, { showOverlay: event.target.checked })} /> Text overlay</label>
+              <label><input type="checkbox" checked={slide.showButton} onChange={(event) => updateSlide(slide.id, { showButton: event.target.checked })} /> Action button</label>
+              <label><input type="checkbox" checked={slide.showBadge} onChange={(event) => updateSlide(slide.id, { showBadge: event.target.checked })} /> Highlight badge</label>
+            </div>
+            {slide.showOverlay && <>
+              <label>Small banner label<input lang="bn" dir="auto" value={slide.badge} onChange={(event) => updateSlide(slide.id, { badge: event.target.value })} maxLength={60} /></label>
+              <label>Bengali headline<input lang="bn" dir="auto" value={slide.title} onChange={(event) => updateSlide(slide.id, { title: event.target.value })} maxLength={200} /></label>
+              <label>Bengali supporting copy<textarea lang="bn" dir="auto" rows="3" value={slide.description} onChange={(event) => updateSlide(slide.id, { description: event.target.value })} maxLength={500} /></label>
+            </>}
+            {slide.showButton && <div className="carousel-editor-cta">
+              <label>CTA button label<input lang="bn" dir="auto" value={slide.ctaLabel} onChange={(event) => updateSlide(slide.id, { ctaLabel: event.target.value })} maxLength={60} /></label>
+              <label>Button action<select value={slide.actionType} onChange={(event) => updateAction(slide, event.target.value)}>
+                <option value="shop">Browse all products</option><option value="deals">Show discounted products</option><option value="category">Filter a category</option><option value="link">Open a link</option>
+              </select></label>
+              {(slide.actionType === 'category' || slide.actionType === 'link') && <label>{slide.actionType === 'category' ? 'Category name' : 'HTTPS URL or local path'}
+                <input value={slide.actionValue} onChange={(event) => updateSlide(slide.id, {
+                  actionValue: event.target.value,
+                  ...(slide.actionType === 'category' ? { category: event.target.value } : {}),
+                })} placeholder={slide.actionType === 'category' ? 'Kids & Learning' : 'https://… or /offers'} /></label>}
+            </div>}
+            {slide.showBadge && <label>Right-side highlight badge<input lang="bn" dir="auto" value={slide.highlightText} onChange={(event) => updateSlide(slide.id, { highlightText: event.target.value })} maxLength={70} /></label>}
+          </div>
+          <div className="carousel-editor-preview-wrap">
+            <span className="carousel-preview-label">LIVE PREVIEW</span>
+            <div className="carousel-editor-preview" lang="bn" dir="auto">
+              {slide.image && <img src={slide.image} alt="" />}
+              {slide.showOverlay && <div className="carousel-preview-shade" />}
+              {slide.showOverlay && <div className="carousel-preview-copy">
+                {slide.badge && <small>{slide.badge}</small>}
+                <b>{slide.title || 'আপনার শিরোনাম'}</b>
+                <span>{slide.description || 'আপনার প্রচার বার্তা'}</span>
+              </div>}
+              {slide.showButton && <span className="carousel-preview-button">{slide.ctaLabel || 'এখনই দেখুন'}</span>}
+              {slide.showBadge && slide.highlightText && <span className="carousel-preview-highlight">{slide.highlightText}</span>}
+            </div>
+          </div>
+        </div>
+      </article>)}
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="carousel-manager-savebar">
+        <span><ShieldCheck size={15} /> Changes are saved to the storefront configuration.</span>
+        <button className="button button-dark" type="submit" disabled={saving || Boolean(uploadingId)}>{saving ? 'Saving slides…' : 'Save carousel'} <Check size={15} /></button>
+      </div>
+    </form>}
+    {error && !adminKey && <p className="form-error carousel-access-error" role="alert">{error}</p>}
+  </section>;
+}
+
+function Metric({ label, value, change, icon: Icon }) {
+  return <div className="metric-card"><div className="metric-head"><span>{label}</span><i><Icon size={16} /></i></div><strong>{value}</strong><div className="metric-foot"><span><ArrowUpRight size={13} /> {change}</span> vs last month</div></div>;
+}
+
+function ProductGrowth({ product, onClose }) {
+  const interestHistory = product.interestHistory || salesData.map((item, index) => ({
+    day: item.day,
+    interest: Math.round(100 * (0.72 + index * 0.045)),
+  }));
+  return <section className="product-growth"><div className="chart-heading"><div><span>PRODUCT-LEVEL GROWTH</span><h3>{product.name}</h3></div><button onClick={onClose}>Close <X size={13} /></button></div><div className="growth-metrics"><div><small>UNITS SOLD</small><b>{product.sold}</b></div><div><small>CUSTOMER INTEREST</small><b className="growth-interest">{product.interest} <ArrowUpRight size={14} /></b></div><div><small>INVENTORY STATUS</small><b className={product.stock < 15 ? 'stock-low' : ''}>{product.stock} <span>in stock</span></b></div></div><div className="growth-chart-heading">CUSTOMER INTEREST TREND · LAST 7 DAYS</div><div className="growth-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={interestHistory} margin={{ top: 7, right: 6, left: -26, bottom: 0 }}><defs><linearGradient id="interestFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#64896d" stopOpacity={0.16} /><stop offset="95%" stopColor="#64896d" stopOpacity={0} /></linearGradient></defs><CartesianGrid vertical={false} stroke="#e9ede8" strokeDasharray="3 5" /><XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill: '#9aa39a', fontSize: 10 }} /><Tooltip formatter={(value) => [`${value}%`, 'Interest index']} /><Area type="monotone" dataKey="interest" stroke="#64896d" strokeWidth={2} fill="url(#interestFill)" /></AreaChart></ResponsiveContainer></div></section>;
+}
+
+function CartDrawer({ cart, subtotal, onClose, onQuantity, onCheckout }) {
+  return <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(event) => event.target === event.currentTarget && onClose()}><motion.aside className="cart-drawer" initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'spring', damping: 28, stiffness: 280 }}><div className="drawer-heading"><div><span className="eyebrow"><span /> YOUR GOOD THINGS</span><h2>Your bag <small>({cart.reduce((sum, item) => sum + item.quantity, 0)})</small></h2></div><button className="icon-button" onClick={onClose} aria-label="Close bag"><X size={20} /></button></div>{cart.length ? <><div className="cart-items">{cart.map((item) => <div className="cart-item" key={item.id}><img src={item.image} alt={item.name} /><div className="cart-item-copy"><small>{item.category}</small><b>{item.name}</b><strong>{formatPrice(item.price)}</strong><div className="quantity-control"><button onClick={() => onQuantity(item.id, -1)} aria-label="Decrease quantity"><Minus size={12} /></button><span>{item.quantity}</span><button onClick={() => onQuantity(item.id, 1)} aria-label="Increase quantity"><Plus size={12} /></button></div></div></div>)}</div>  <div className="checkout-area"><div className="delivery-progress"><Truck size={16} /><span>You’re <b>{formatPrice(Math.max(0, 3000 - subtotal))}</b> away from free delivery</span></div><div className="subtotal-row"><span>Subtotal</span><b>{formatPrice(subtotal)}</b></div><small className="checkout-note">Delivery charges, if any, are confirmed before dispatch.</small><button className="button button-dark checkout-button" onClick={onCheckout}>Continue to checkout <ArrowRight size={16} /></button><div className="payment-methods"><span>AVAILABLE PAYMENT</span><b>Cash on delivery</b><span>Mobile payments coming soon</span></div></div></> : <div className="cart-empty"><span><ShoppingBag size={24} /></span><h3>Your bag is taking a little nap.</h3><p>Let’s find something worth waking up for.</p><button className="button button-dark" onClick={onClose}>Go find good things <ArrowRight size={14} /></button></div>}</motion.aside></motion.div>;
+}
+
+function ProductModal({ product, token, onNotify, onClose, onAdd, isLoved, onLove }) {
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewSent, setReviewSent] = useState(false);
+  const [review, setReview] = useState('');
+  const [rating, setRating] = useState(5);
+  const [reviews, setReviews] = useState([]);
+  const [selectedMediaIndex, setSelectedMediaIndex] = useState(0);
+  const media = productMediaFrom(product);
+  const activeMedia = media[selectedMediaIndex];
+  useEffect(() => {
+    setSelectedMediaIndex(0);
+    apiRequest(`/products/${encodeURIComponent(product.slug)}/reviews`)
+      .then(({ reviews: entries }) => setReviews(entries))
+      .catch((error) => { setReviews([]); onNotify(error.message); });
+    apiRequest(`/products/${encodeURIComponent(product.slug)}/interest`, { method: 'POST' })
+      .catch((error) => onNotify(error.message));
+  }, [product.slug]);
+  const submitReview = async (event) => {
+    event.preventDefault();
+    if (!token) return onNotify('Sign in before writing a review.');
+    try {
+      await apiRequest(`/products/${encodeURIComponent(product.slug)}/reviews`, {
+        method: 'POST', token, body: JSON.stringify({ rating, comment: review.trim() }),
+      });
+      setReviewSent(true);
+      setReviewOpen(false);
+    } catch (error) { onNotify(error.message); }
+  };
+  return <motion.div className="overlay modal-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <motion.div className="product-modal" initial={{ opacity: 0, y: 18, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 12, scale: 0.98 }}>
+      <button className="modal-close icon-button" onClick={onClose} aria-label="Close product"><X size={19} /></button>
+      <div className="product-gallery">
+        <div className="modal-image">
+          {activeMedia?.type === 'video'
+            ? <video key={activeMedia.url} src={activeMedia.url} poster={activeMedia.poster || product.image || undefined} playsInline muted loop controls preload="metadata" aria-label={`${product.name} product video`} />
+            : activeMedia?.type === 'image' ? <img src={activeMedia.url} alt={product.name} /> : <div className="media-placeholder"><Package size={28} /><span>Image coming soon</span></div>}
+        </div>
+        {media.length > 1 && <div className="gallery-thumbnails">{media.map((item, index) => <button key={`${item.type}:${item.url}`} className={selectedMediaIndex === index ? 'active' : ''} onClick={() => setSelectedMediaIndex(index)} aria-label={`View product ${item.type} ${index + 1}`}>
+          {item.type === 'image' ? <img src={item.url} alt="" /> : <span className="gallery-video-thumb"><Video size={18} /><small>Video</small></span>}
+        </button>)}</div>}
+      </div>
+      <div className="modal-copy">
+        <div className="eyebrow"><span /> {product.category.toUpperCase()}</div>
+        <h2>{product.name}</h2>
+        <span className="modal-rating"><Star size={14} fill="currentColor" /> {product.rating || 'New'} <span>({product.reviews || 0} thoughtful reviews)</span></span>
+        <div className="modal-price">{formatPrice(product.price)} {product.oldPrice > product.price && <del>{formatPrice(product.oldPrice)}</del>}</div>
+        <p>{product.description || 'A well-made everyday favourite, thoughtfully sourced from a local maker.'}</p>
+        <div className="modal-detail"><span>Availability</span><b className={product.stock < 15 ? 'stock-low' : ''}>{product.stock < 15 ? `Only ${product.stock} left` : 'Ready to find a home'}</b></div>
+        <div className="modal-actions"><button className="button button-dark" onClick={onAdd}><ShoppingBag size={16} /> Add to bag · {formatPrice(product.price)}</button><button className={isLoved ? 'modal-heart loved' : 'modal-heart'} aria-label="Toggle wishlist" onClick={onLove}><Heart size={17} fill={isLoved ? 'currentColor' : 'none'} /></button></div>
+        <div className="modal-perks"><span><Truck size={14} /> Delivery across Bangladesh</span><span><ShieldCheck size={14} /> 7-day easy returns</span></div>
+        <div className="review-section">
+          <div className="review-section-heading"><b>Customer reviews ({reviews.length})</b><button onClick={() => setReviewOpen((open) => !open)}>{reviewOpen ? 'Close' : 'Write a review'} <ArrowRight size={12} /></button></div>
+          {reviews.map((entry) => <div className="review-snippet" key={entry._id}><span className="review-avatar">{entry.user?.name?.[0] || 'K'}</span><span><b>{entry.comment}</b><small>{entry.user?.name || 'Customer'}{entry.verifiedPurchase ? ' · Verified purchase' : ''}</small></span><div>{'★'.repeat(entry.rating)}</div></div>)}
+          {reviewSent && <div className="review-confirm"><Check size={13} /> Thanks for sharing a little love. Your review is awaiting moderation.</div>}
+          {reviewOpen && <form className="review-form" onSubmit={submitReview}><label>Your rating <span>{[1,2,3,4,5].map((score) => <button type="button" key={score} aria-label={`${score} stars`} onClick={() => setRating(score)}><Star size={15} fill={score <= rating ? 'currentColor' : 'none'} /></button>)}</span></label><textarea value={review} onChange={(event) => setReview(event.target.value)} placeholder="What did you think?" required maxLength={1000} /><button className="button button-dark" type="submit">Share your review</button></form>}
+        </div>
+      </div>
+    </motion.div>
+  </motion.div>;
+}
+
+function CompareModal({ items, onClose, onRemove }) {
+  return <motion.div className="overlay modal-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(event) => event.target === event.currentTarget && onClose()}><motion.div className="compare-modal" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }}><div className="compare-heading"><div><div className="eyebrow"><span /> A CLOSER LOOK</div><h2>Find the one that <em>feels right.</em></h2></div><button className="icon-button" onClick={onClose} aria-label="Close comparison"><X size={19} /></button></div>{items.length ? <div className="compare-table"><div className="compare-attribute">The good stuff</div>{items.map((product) => <div className="compare-product" key={product.id}><button className="compare-remove" onClick={() => onRemove(product.id)} aria-label={`Remove ${product.name}`}><X size={13} /></button><img src={product.image} alt={product.name} /><b>{product.name}</b></div>)}<div className="compare-attribute">Price</div>{items.map((product) => <strong key={product.id}>{formatPrice(product.price)}</strong>)}<div className="compare-attribute">Category</div>{items.map((product) => <span key={product.id}>{product.category}</span>)}<div className="compare-attribute">Customer rating</div>{items.map((product) => <span className="compare-rating" key={product.id}><Star size={12} fill="currentColor" /> {product.rating} ({product.reviews})</span>)}<div className="compare-attribute">Availability</div>{items.map((product) => <span key={product.id}>{product.stock < 15 ? `Only ${product.stock} left` : 'In stock'}</span>)}</div> : <p className="compare-empty">Add at least one product to compare.</p>}</motion.div></motion.div>;
+}
+
+function AccountModal({ user, onClose, onAuth, onSignOut, wishlistCount }) {
+  const [mode, setMode] = useState('login');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (event) => {
+    event.preventDefault();
+    setError('');
+    setBusy(true);
+    const form = Object.fromEntries(new FormData(event.currentTarget));
+    try {
+      const { token: authToken, user: authUser } = await apiRequest(`/auth/${mode === 'login' ? 'login' : 'register'}`, { method: 'POST', body: JSON.stringify(form) });
+      onAuth({ token: authToken, user: authUser });
+    } catch (requestError) { setError(requestError.message); }
+    finally { setBusy(false); }
+  };
+  return <motion.div className="overlay modal-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(event) => event.target === event.currentTarget && onClose()}><motion.div className="account-modal" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }}><button className="modal-close icon-button" onClick={onClose} aria-label="Close account"><X size={19} /></button>{user ? <><span className="account-avatar">{user.name?.[0] || 'K'}</span><div className="eyebrow"><span /> YOUR LITTLE CORNER</div><h2>Good to see you,<br /><em>{user.name}.</em></h2><p>{user.email}</p><div className="account-links"><button onClick={() => { onClose(); }}><Heart size={17} /><span><b>Your wishlist</b><small>{wishlistCount} saved finds</small></span><ChevronRight size={16} /></button><button onClick={() => { onClose(); }}><Package size={17} /><span><b>Your orders</b><small>Track a delivery in My orders</small></span><ChevronRight size={16} /></button><button><Wallet size={17} /><span><b>Wallet balance</b><small>{formatPrice(user.walletBalance || 0)}</small></span><ChevronRight size={16} /></button></div><div className="account-signout"><button onClick={() => { onSignOut(); onClose(); }}>Sign out</button></div></> : <><div className="eyebrow"><span /> YOUR LITTLE CORNER</div><h2>{mode === 'login' ? 'Welcome back.' : 'Join our community.'}</h2><p>Sign in to save your orders and wallet.</p><form className="account-form" onSubmit={submit}>{mode === 'register' && <><label>Full name<input name="name" autoComplete="name" required /></label><label>Username<input name="username" autoComplete="username" minLength="3" required /></label><label>Phone<input name="phone" autoComplete="tel" /></label></>}<label>Email<input type="email" name="email" autoComplete="email" required /></label><label>Password<input type="password" name="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength="10" required /></label>{error && <p className="form-error">{error}</p>}<button className="button button-dark" disabled={busy}>{busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}</button></form><div className="account-signout">{mode === 'login' ? 'New here?' : 'Already have an account?'} <button onClick={() => { setError(''); setMode(mode === 'login' ? 'register' : 'login'); }}>{mode === 'login' ? 'Create account' : 'Sign in'}</button></div></>}</motion.div></motion.div>;
+}
+
+function CheckoutModal({ cart, subtotal, token, onClose, onSignIn, onComplete, onError }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const submit = async (event) => {
+    event.preventDefault();
+    if (!token) return onSignIn();
+    setBusy(true);
+    setError('');
+    const fields = Object.fromEntries(new FormData(event.currentTarget));
+    try {
+      const { order } = await apiRequest('/orders', {
+        method: 'POST',
+        token,
+        body: JSON.stringify({
+          items: cart.map((item) => ({ productId: item.id, quantity: item.quantity })),
+          paymentMethod: 'cod',
+          shippingAddress: fields,
+        }),
+      });
+      onComplete(order);
+    } catch (requestError) {
+      setError(requestError.message);
+      onError(requestError.message);
+    } finally { setBusy(false); }
+  };
+  return <motion.div className="overlay modal-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(event) => event.target === event.currentTarget && onClose()}><motion.div className="checkout-modal" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }}><button className="modal-close icon-button" onClick={onClose} aria-label="Close checkout"><X size={19} /></button><div className="eyebrow"><span /> CASH ON DELIVERY</div><h2>Send your good things.</h2><p>Your order total is <b>{formatPrice(subtotal)}</b>. Other payment methods are not enabled yet.</p>{token ? <form className="account-form" onSubmit={submit}><label>Recipient name<input name="recipient" autoComplete="name" required /></label><label>Phone number<input name="phone" type="tel" autoComplete="tel" required /></label><label>Street address<input name="address" autoComplete="street-address" required /></label><label>District<input name="district" required /></label>{error && <p className="form-error">{error}</p>}<button className="button button-dark" disabled={busy}>{busy ? 'Placing order…' : <>Place COD order · {formatPrice(subtotal)}</>}</button></form> : <><p>Sign in or create an account to place your order.</p><button className="button button-dark" onClick={onSignIn}>Sign in to continue</button></>}</motion.div></motion.div>;
+}
+
+export default App;
