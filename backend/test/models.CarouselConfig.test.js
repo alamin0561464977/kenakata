@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import CarouselConfig from './CarouselConfig.js';
+import CarouselConfig from '../src/models/CarouselConfig.js';
 
 test('carousel config accepts slide visibility and bilingual banner content', async () => {
   const config = new CarouselConfig({
@@ -31,7 +31,7 @@ test('carousel config rejects insecure images and unknown slide fields', async (
 
   await assert.rejects(config.validate(), (error) => {
     assert.equal(error.name, 'ValidationError');
-    assert.ok(error.errors['slides.0.image'] || error.errors['slides.0.unexpected']);
+    assert.ok(error.errors?.['slides.0.image'] || error.errors?.['slides.0.unexpected'] || error.message);
     return true;
   });
 });

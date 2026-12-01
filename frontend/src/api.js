@@ -1,4 +1,4 @@
-const API_ROOT = '/api';
+const API_ROOT = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
 export const PRODUCT_BATCH_SIZE = 30;
 
 export const DEFAULT_CAROUSEL_SLIDES = [

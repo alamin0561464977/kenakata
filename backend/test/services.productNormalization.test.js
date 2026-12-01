@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeProductForWrite } from './productNormalization.js';
+import { normalizeProductForWrite } from '../src/services/productNormalization.js';
 
 const imageA = 'https://res.cloudinary.com/demo/image/upload/v1/a.webp';
 const imageB = 'https://res.cloudinary.com/demo/image/upload/v1/b.webp';

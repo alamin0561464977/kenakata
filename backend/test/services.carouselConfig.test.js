@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_CAROUSEL_SLIDES, normalizeCarouselSlides } from './carouselConfig.js';
+import { DEFAULT_CAROUSEL_SLIDES, normalizeCarouselSlides } from '../src/services/carouselConfig.js';
 
 test('default carousel content promotes trusted Bangladeshi commerce', () => {
   assert.equal(DEFAULT_CAROUSEL_SLIDES.length, 2);

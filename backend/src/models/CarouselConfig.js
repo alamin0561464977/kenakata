@@ -34,7 +34,15 @@ const slideSchema = new mongoose.Schema({
 
 const carouselConfigSchema = new mongoose.Schema({
   key: { type: String, required: true, unique: true, enum: ['homepage'] },
-  slides: { type: [slideSchema], required: true, validate: { validator: (slides) => slides.length >= 1 && slides.length <= 8 } },
+  slides: {
+    type: [slideSchema],
+    required: true,
+    validate: {
+      validator: (slides) => slides.length >= 1
+        && slides.length <= 8
+        && slides.every((slide) => ['id', 'image', 'badge', 'title', 'description', 'showOverlay', 'showButton', 'showBadge', 'active', 'ctaLabel', 'actionType', 'actionValue', 'highlightText', 'discountPercent', 'dealsOnly', 'category'].every((key) => key in slide || slide[key] === undefined)),
+    },
+  },
 }, { timestamps: true, strict: 'throw' });
 
 export default mongoose.model('CarouselConfig', carouselConfigSchema);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import Product from './Product.js';
+import Product from '../src/models/Product.js';
 
 test('product schema accepts Cloudinary image galleries, HTTPS video, and discount fields', async () => {
   const previousCloudName = process.env.CLOUDINARY_CLOUD_NAME;

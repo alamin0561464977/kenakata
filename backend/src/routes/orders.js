@@ -26,7 +26,8 @@ router.post('/', requireAuth, validateBody(orderBody), async (req, res, next) =>
       if (typeof item.productId !== 'string' || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 50) {
         return res.status(400).json({ error: 'Each item needs a valid product and quantity (1–50).' });
       }
-      quantities.set(item.productId, (quantities.get(item.productId) || 0) + item.quantity);
+      const productId = item.productId.toLowerCase();
+      quantities.set(productId, (quantities.get(productId) || 0) + item.quantity);
     }
     const products = await Product.find({ _id: { $in: [...quantities.keys()] }, visible: true }).lean();
     if (products.length !== quantities.size) return res.status(400).json({ error: 'One or more products are unavailable.' });
@@ -38,7 +39,7 @@ router.post('/', requireAuth, validateBody(orderBody), async (req, res, next) =>
       await session.withTransaction(async () => {
         const orderItems = [];
         for (const product of products) {
-          const quantity = quantities.get(product.id);
+          const quantity = quantities.get(String(product._id));
           const reserved = await Product.findOneAndUpdate(
             { _id: product._id, visible: true, stock: { $gte: quantity } },
             { $inc: { stock: -quantity } },

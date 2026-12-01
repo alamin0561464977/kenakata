@@ -12,23 +12,27 @@ replaced with fabricated live values.
 
 1. Install Node.js 20+ and MongoDB (transactions require a replica set, even a
    single-node local replica set).
-2. Copy `.env.example` to `.env`; set a strong `JWT_SECRET` and `ADMIN_API_KEY`.
-   Configure Cloudinary and SMTP for product media, delivery OTP, and email.
-3. Run `npm install`, then `npm run dev`. The Vite storefront is at
-   `http://localhost:5173`; the API listens on port 4000.
-4. `npm run build` builds the storefront; `npm test` runs API utility tests.
+2. Copy `backend/.env.example` to `backend/.env`; set a strong `JWT_SECRET`
+   and `ADMIN_API_KEY`. Backend environment values are loaded from that file.
+   The frontend uses `frontend/.env` for `VITE_API_BASE_URL` (see
+   `frontend/.env.example`); `/api` is the default.
+3. Run `npm run install:all`, then `npm run dev`. The Vite storefront is at
+   `http://localhost:5181`; the API listens on port 5202.
+4. `npm run build:backend` validates the API entrypoints and
+   `npm run build:frontend` creates the production storefront. `npm run build`
+   runs both; `npm test` runs API utility tests.
 
 ## Architecture
 
-- `src/`: React/Vite storefront, responsive CSS, Framer Motion, Recharts and
+- `frontend/src/`: React/Vite storefront, responsive CSS, Framer Motion, Recharts and
   Zustand persistence.
-- `server/models/`: strict Mongoose schemas with references for users, products,
+- `backend/src/models/`: strict Mongoose schemas with references for users, products,
   orders, product interest and wallet transactions.
-- `server/routes/`: product/catalog, customer auth/profile, order and admin
+- `backend/src/routes/`: product/catalog, customer auth/profile, order and admin
   operations. Admin routes require `x-admin-key`; customer routes require a
   bearer JWT.
-- `server/middleware/validate.js`: strict Zod request-body schemas.
-- `server/services/`: Cloudinary image pipeline, transactional delivery
+- `backend/src/middleware/validate.js`: strict Zod request-body schemas.
+- `backend/src/services/`: Cloudinary image pipeline, transactional delivery
   rewards and SMTP mail.
 
 All server-side uploads pass through Cloudinary transformations

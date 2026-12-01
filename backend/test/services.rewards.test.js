@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cashbackCap, drawCashback, hashOtp } from './rewards.js';
+import { cashbackCap, drawCashback, hashOtp } from '../src/services/rewards.js';
 
 process.env.JWT_SECRET = 'unit-test-secret-that-is-never-used-outside-tests';
 

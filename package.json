@@ -5,38 +5,18 @@
   "type": "module",
   "scripts": {
     "dev": "concurrently -k -n api,web -c yellow,cyan \"npm:dev:api\" \"npm:dev:web\"",
-    "dev:api": "node --watch server/index.js",
-    "dev:web": "vite --host 0.0.0.0",
-    "build": "vite build",
-    "test": "node --test",
-    "start": "node server/index.js"
-  },
-  "dependencies": {
-    "@vitejs/plugin-react": "^4.3.4",
-    "bcryptjs": "^2.4.3",
-    "cloudinary": "^2.5.1",
-    "cors": "^2.8.5",
-    "dotenv": "^16.4.7",
-    "express": "^4.21.2",
-    "express-rate-limit": "^7.5.0",
-    "framer-motion": "^11.15.0",
-    "helmet": "^8.0.0",
-    "jsonwebtoken": "^9.0.2",
-    "lucide-react": "^0.468.0",
-    "mongoose": "^8.9.5",
-    "multer": "^2.0.2",
-    "nodemailer": "^6.9.16",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "recharts": "^2.15.0",
-    "zod": "^4.6.7",
-    "zustand": "^5.0.3"
+    "dev:api": "npm --prefix backend run dev",
+    "dev:web": "npm --prefix frontend run dev",
+    "build": "npm run build:all",
+    "build:all": "npm run build:backend && npm run build:frontend",
+    "build:backend": "npm --prefix backend run build",
+    "build:frontend": "npm --prefix frontend run build:production",
+    "test": "npm --prefix backend test",
+    "start": "npm --prefix backend start",
+    "start:production": "npm --prefix backend run start:production",
+    "install:all": "npm ci && npm --prefix backend ci && npm --prefix frontend ci"
   },
   "devDependencies": {
-    "autoprefixer": "^10.4.20",
-    "concurrently": "^9.1.2",
-    "postcss": "^8.4.49",
-    "tailwindcss": "^3.4.17",
-    "vite": "^6.0.7"
+    "concurrently": "^9.1.2"
   }
 }

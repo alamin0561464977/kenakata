@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { carouselConfigBody, createProductBody, orderBody, registerBody, updateProductBody } from './validate.js';
+import { carouselConfigBody, createProductBody, orderBody, registerBody, updateProductBody } from '../src/middleware/validate.js';
 
 test('registration validation rejects unknown fields and weak passwords', () => {
   const valid = { name: 'Sadia Rahman', username: 'sadia', email: 'sadia@example.com', password: 'a-strong-password' };
