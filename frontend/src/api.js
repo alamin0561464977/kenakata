@@ -1,4 +1,10 @@
-const API_ROOT = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
+export function normalizeApiBaseUrl(value) {
+  const base = (typeof value === 'string' ? value.trim() : '').replace(/\/+$/, '');
+  if (!base || base === '/api') return '/api';
+  return base.endsWith('/api') ? base : `${base}/api`;
+}
+
+const API_ROOT = normalizeApiBaseUrl(import.meta.env?.VITE_API_BASE_URL);
 export const PRODUCT_BATCH_SIZE = 30;
 
 export const DEFAULT_CAROUSEL_SLIDES = [

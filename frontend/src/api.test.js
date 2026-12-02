@@ -2,12 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   carouselSlidesFromApi,
+  normalizeApiBaseUrl,
   PRODUCT_BATCH_SIZE,
   productDiscountPercent,
   productFromApi,
   productMediaFrom,
   productPageFromApi,
 } from './api.js';
+
+test('API base URLs always include the backend /api prefix', () => {
+  assert.equal(normalizeApiBaseUrl(undefined), '/api');
+  assert.equal(normalizeApiBaseUrl('/api/'), '/api');
+  assert.equal(normalizeApiBaseUrl('https://kenakata-nxrv.vercel.app'), 'https://kenakata-nxrv.vercel.app/api');
+  assert.equal(normalizeApiBaseUrl('https://api.example.com/api/'), 'https://api.example.com/api');
+});
 
 test('carousel normalization preserves legacy promotions and supplies Bengali defaults', () => {
   const defaults = carouselSlidesFromApi(null);
