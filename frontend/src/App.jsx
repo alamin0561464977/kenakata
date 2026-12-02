@@ -166,14 +166,14 @@ function App() {
 
   useEffect(() => {
     const title = selectedProduct
-      ? `${selectedProduct.name} | Kenakata BD`
-      : activeNav === 'admin-carousel' ? 'Carousel manager | Kenakata BD'
-        : activeNav === 'shop' ? 'Kenakata BD — Everyday, better.' : `${navItems.find((item) => item.id === activeNav)?.label || 'Kenakata BD'} | Kenakata BD`;
+      ? `${selectedProduct.name} | BazarMax`
+      : activeNav === 'admin-carousel' ? 'Carousel manager | BazarMax'
+        : activeNav === 'shop' ? 'BazarMax — Everyday, better.' : `${navItems.find((item) => item.id === activeNav)?.label || 'BazarMax'} | BazarMax`;
     document.title = title;
     const description = document.querySelector('meta[name="description"]');
     if (description) description.content = selectedProduct
-      ? `${selectedProduct.name} from Kenakata BD. Thoughtful finds, delivered across Bangladesh.`
-      : 'Kenakata BD — thoughtful finds, delivered across Bangladesh.';
+      ? `${selectedProduct.name} from BazarMax. Thoughtful finds, delivered across Bangladesh.`
+      : 'BazarMax — thoughtful finds, delivered across Bangladesh.';
     let canonical = document.querySelector('link[rel="canonical"]');
     if (!canonical) {
       canonical = document.createElement('link');
@@ -515,7 +515,7 @@ function App() {
         />}
         </main>
 
-        <footer className="site-footer"><div className="footer-top"><span className="footer-brand"><span className="brand-mark"><Leaf size={16} /></span> kenakata<span>.bd</span></span><span>Thoughtful finds. A little closer to home.</span><button onClick={toggleTheme}>{theme === 'light' ? 'A little darker?' : 'Back to the light'} {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}</button></div><div className="footer-bottom"><span>© 2026 Kenakata BD · Made with care in Bangladesh</span><span>Dhaka · Chattogram · Everywhere</span><span><CircleHelp size={13} /> Need a hand? We’re here.</span></div></footer>
+        <footer className="site-footer"><div className="footer-top"><span className="footer-brand"><span className="brand-mark"><Leaf size={16} /></span> BazarMax</span><span>Thoughtful finds. A little closer to home.</span><button onClick={toggleTheme}>{theme === 'light' ? 'A little darker?' : 'Back to the light'} {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}</button></div><div className="footer-bottom"><span>© 2026 BazarMax · Made with care in Bangladesh</span><span>Dhaka · Chattogram · Everywhere</span><span><CircleHelp size={13} /> Need a hand? We’re here.</span></div></footer>
       </div>
 
       <AnimatePresence>{cartOpen && <CartDrawer cart={cart} subtotal={subtotal} onClose={() => setCartOpen(false)} onQuantity={changeQuantity} onCheckout={() => { setCartOpen(false); setCheckoutOpen(true); }} />}</AnimatePresence>
@@ -539,11 +539,11 @@ function FixedSidebar({
   };
   return <>
     {open && <button className="sidebar-backdrop" type="button" aria-label="Close navigation" onClick={onClose} />}
-    <aside className={`fixed-sidebar ${collapsed ? 'is-collapsed' : ''} ${open ? 'is-open' : ''}`} aria-label="Kenakata BD navigation">
+    <aside className={`fixed-sidebar ${collapsed ? 'is-collapsed' : ''} ${open ? 'is-open' : ''}`} aria-label="BazarMax navigation">
       <div className="sidebar-brand-row">
-        <button className="sidebar-brand" type="button" onClick={() => choose(() => onSelectNav('shop'))} aria-label="Kenakata BD home">
+        <button className="sidebar-brand" type="button" onClick={() => choose(() => onSelectNav('shop'))} aria-label="BazarMax home">
           <span className="brand-mark"><Leaf size={18} strokeWidth={2.2} /></span>
-          <span className="sidebar-brand-copy">kenakata<span className="brand-bd">.bd</span><small>THOUGHTFUL FINDS, MADE CLOSE</small></span>
+          <span className="sidebar-brand-copy">BazarMax<small>THOUGHTFUL FINDS, MADE CLOSE</small></span>
         </button>
         <button className="sidebar-collapse" type="button" onClick={onToggleCollapsed} aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}>
           {collapsed ? <ChevronRight size={17} /> : <ChevronLeft size={17} />}
@@ -564,7 +564,7 @@ function FixedSidebar({
             <Package size={16} /><span className="sidebar-link-copy">{item}</span>
           </button>)}
         </div>
-        <span className="sidebar-group-label">YOUR KENAKATA</span>
+        <span className="sidebar-group-label">YOUR BAZARMAX</span>
         {navItems.filter((item) => item.id !== 'shop').map((item) => <button key={item.id} className={`sidebar-link ${activeNav === item.id ? 'active' : ''}`} type="button" title={item.label} onClick={() => choose(() => onSelectNav(item.id))}>
           <item.icon size={17} /><span className="sidebar-link-copy">{item.label}</span>{item.id === 'orders' && orderCount > 0 && <span className="sidebar-count">{orderCount}</span>}
         </button>)}
@@ -599,9 +599,9 @@ function Navbar({
   return <header className="site-header">
     <div className="header-main">
       <button className="mobile-menu icon-button" aria-label={mobileNavOpen ? 'Close menu' : 'Open menu'} aria-expanded={mobileNavOpen} onClick={onToggleMenu}>{mobileNavOpen ? <X size={20} /> : <Menu size={20} />}</button>
-      <button className="brand" onClick={() => onSelectNav('shop')} aria-label="Kenakata BD home">
+      <button className="brand" onClick={() => onSelectNav('shop')} aria-label="BazarMax home">
         <span className="brand-mark"><Leaf size={18} strokeWidth={2.2} /></span>
-        <span>kenakata<span className="brand-bd">.bd</span><small>THOUGHTFUL FINDS, MADE CLOSE</small></span>
+        <span>BazarMax<small>THOUGHTFUL FINDS, MADE CLOSE</small></span>
       </button>
       <nav className="main-nav" aria-label="Main navigation">
         {navItems.map((item) => <button key={item.id} className={activeNav === item.id ? 'nav-link active' : 'nav-link'} onClick={() => onSelectNav(item.id)}>
@@ -851,7 +851,7 @@ function WalletView({ token, onNotify, onSignIn }) {
     if (token) apiRequest('/auth/me', { token }).then(setAccount).catch((error) => { setAccount(null); onNotify(error.message); });
   }, [token]);
   const walletUser = account?.user;
-  return <section className="portal-page"><div className="eyebrow"><span /> YOUR LITTLE CORNER</div><h1>Your <em>wallet.</em></h1><p className="portal-lead">A little thank-you for shopping thoughtfully.</p><div className="wallet-layout"><div className="wallet-card"><span><Wallet size={17} /> KENAKATA WALLET</span><small>AVAILABLE BALANCE</small><strong>{formatPrice(walletUser?.walletBalance || 0)}<span>.00</span></strong><div><span>••••  ••••  ••••  2048</span><span><Sparkles size={14} /> Cashback rewards</span></div></div><div className="wallet-note"><ShieldCheck size={20} /><b>Safe, secure, yours.</b><p>Your wallet balance reflects confirmed delivery rewards.</p>{!token && <button className="text-link" onClick={onSignIn}>Sign in to view your wallet <ArrowRight size={14} /></button>}</div></div><div className="portal-heading"><h2>Recent activity</h2></div><div className="transaction-list">{(account?.transactions || []).map((transaction) => <div key={transaction._id}><span className={`transaction-mark ${transaction.type === 'cashback' ? 'earned' : 'spent'}`}><Sparkles size={15} /></span><span><b>{transaction.description}</b><small>{new Date(transaction.createdAt).toLocaleDateString()}</small></span><strong>{transaction.type === 'cashback' ? '+' : '−'} {formatPrice(transaction.amount)}</strong></div>)}{token && !account?.transactions?.length && <p className="empty-search">Your wallet activity will appear here.</p>}</div></section>;
+  return <section className="portal-page"><div className="eyebrow"><span /> YOUR LITTLE CORNER</div><h1>Your <em>wallet.</em></h1><p className="portal-lead">A little thank-you for shopping thoughtfully.</p><div className="wallet-layout"><div className="wallet-card"><span><Wallet size={17} /> BAZARMAX WALLET</span><small>AVAILABLE BALANCE</small><strong>{formatPrice(walletUser?.walletBalance || 0)}<span>.00</span></strong><div><span>••••  ••••  ••••  2048</span><span><Sparkles size={14} /> Cashback rewards</span></div></div><div className="wallet-note"><ShieldCheck size={20} /><b>Safe, secure, yours.</b><p>Your wallet balance reflects confirmed delivery rewards.</p>{!token && <button className="text-link" onClick={onSignIn}>Sign in to view your wallet <ArrowRight size={14} /></button>}</div></div><div className="portal-heading"><h2>Recent activity</h2></div><div className="transaction-list">{(account?.transactions || []).map((transaction) => <div key={transaction._id}><span className={`transaction-mark ${transaction.type === 'cashback' ? 'earned' : 'spent'}`}><Sparkles size={15} /></span><span><b>{transaction.description}</b><small>{new Date(transaction.createdAt).toLocaleDateString()}</small></span><strong>{transaction.type === 'cashback' ? '+' : '−'} {formatPrice(transaction.amount)}</strong></div>)}{token && !account?.transactions?.length && <p className="empty-search">Your wallet activity will appear here.</p>}</div></section>;
 }
 
 function AdminView({

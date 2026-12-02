@@ -7,7 +7,7 @@ export const DEFAULT_CAROUSEL_SLIDES = [
     image: 'https://images.unsplash.com/photo-1452860606245-08befc0ff44b?auto=format&fit=crop&w=1800&q=85',
     badge: 'বাংলাদেশি প্ল্যাটফর্ম',
     title: 'বাংলাদেশের কেনাকাটা, বাংলাদেশেরই শক্তি',
-    description: 'কেনাকাটা বিডি একটি বাংলাদেশি প্ল্যাটফর্ম। এখানে কেনাকাটা করলে দেশের অর্থ দেশেই থাকে, এগিয়ে যায় স্থানীয় উদ্যোগ।',
+    description: 'বাজারম্যাক্স একটি বাংলাদেশি প্ল্যাটফর্ম। এখানে কেনাকাটা করলে দেশের অর্থ দেশেই থাকে, এগিয়ে যায় স্থানীয় উদ্যোগ।',
     showOverlay: true,
     showButton: true,
     showBadge: true,

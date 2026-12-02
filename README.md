@@ -1,4 +1,4 @@
-# Kenakata BD
+# BazarMax
 
 A Bangladesh-focused commerce foundation with a React storefront, Express API,
 and MongoDB persistence. The storefront supports catalog search, persistent
@@ -64,4 +64,4 @@ inside a MongoDB transaction. The configured tiers are order totals of ৳100–
 - Add a shared rate-limit store, payment/fulfillment integrations, operational
   monitoring, and end-to-end tests before launch. The customer JWT is held for
   the current browser session and is not persisted to local storage.
-# kenakata
+# BazarMax

@@ -9,6 +9,7 @@ import orderRoutes from './routes/orders.js';
 import adminRoutes from './routes/admin.js';
 import storefrontRoutes from './routes/storefront.js';
 import Product from './models/Product.js';
+import { isCorsOriginAllowed } from './config/cors.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 
 const app = express();
@@ -16,7 +17,10 @@ const app = express();
 app.disable('x-powered-by');
 app.use(helmet());
 app.use(cors({
-  origin: process.env.CLIENT_ORIGIN || 'http://localhost:5181',
+  origin(origin, callback) {
+    if (isCorsOriginAllowed(origin)) return callback(null, true);
+    return callback(Object.assign(new Error(`Origin ${origin} is not allowed by CORS.`), { status: 403 }));
+  },
   methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'],
   allowedHeaders: ['Content-Type', 'Authorization', 'x-admin-key'],
 }));

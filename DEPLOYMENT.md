@@ -25,8 +25,8 @@ Backend environment variables:
 NODE_ENV=production
 PORT=5202
 MONGODB_URI=mongodb+srv://USER:PASSWORD@HOST/kenakata-bd?retryWrites=true&w=majority
-CLIENT_ORIGIN=https://example.com
-PUBLIC_SITE_URL=https://example.com
+CLIENT_ORIGIN=https://www.bazarmex.com
+PUBLIC_SITE_URL=https://www.bazarmex.com
 JWT_SECRET=<৩২ বা তার বেশি characters-এর random string>
 ADMIN_API_KEY=<JWT_SECRET থেকে আলাদা ৩২ বা তার বেশি characters-এর string>
 CLOUDINARY_CLOUD_NAME=<cloudinary-cloud-name>
@@ -36,7 +36,7 @@ SMTP_HOST=<smtp-host>
 SMTP_PORT=587
 SMTP_USER=<smtp-user>
 SMTP_PASS=<smtp-password>
-EMAIL_FROM=Kenakata BD <hello@example.com>
+EMAIL_FROM=BazarMax <hello@bazarmex.com>
 ```
 
 Terminal থেকে random secret তৈরি করতে:
@@ -48,7 +48,7 @@ openssl rand -hex 32
 Frontend ও Backend আলাদা deployment হলে frontend-এর environment:
 
 ```env
-VITE_API_BASE_URL=https://api.example.com/api
+VITE_API_BASE_URL=https://api.bazarmex.com/api
 ```
 
 একই domain-এর Docker deployment হলে:
