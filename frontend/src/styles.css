@@ -889,6 +889,55 @@ img {
   animation: pulse 1s ease-in-out infinite;
 }
 
+.loading-spinner {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  border: 2px solid var(--line);
+  border-top-color: var(--amber-dark);
+  border-radius: 50%;
+  animation: loading-spin 0.75s linear infinite;
+}
+
+.data-state {
+  display: flex;
+  min-height: 76px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 18px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.data-state-error {
+  flex-wrap: wrap;
+  border: 1px solid #f3d2c8;
+  border-radius: 10px;
+  background: #fff8f5;
+  color: #9a3412;
+}
+
+.data-state-error .button {
+  min-height: 34px;
+}
+
+.route-loading {
+  display: flex;
+  min-height: 120px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+@keyframes loading-spin {
+  to { transform: rotate(360deg); }
+}
+
 @keyframes pulse {
   50% { opacity: 0.35; }
 }
@@ -4212,6 +4261,37 @@ img {
   box-shadow: var(--shadow-card);
 }
 
+.carousel-fetch-status {
+  position: absolute;
+  z-index: 4;
+  top: 10px;
+  left: 10px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  border: 1px solid rgb(255 255 255 / 55%);
+  border-radius: 999px;
+  padding: 6px 10px;
+  background: rgb(255 255 255 / 92%);
+  color: #374151;
+  font-size: 10px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 8%);
+}
+
+.carousel-fetch-status button {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #92400e;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.carousel-fetch-error {
+  color: #9a3412;
+}
+
 .promo-viewport,
 .promo-track {
   width: 100%;
@@ -4522,6 +4602,10 @@ img {
 .catalog-error span {
   max-width: 480px;
   color: var(--muted);
+}
+
+.catalog-error .button {
+  min-height: 34px;
 }
 
 .product-grid {

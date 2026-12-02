@@ -46,11 +46,18 @@ function App() {
   const [liveProducts, setLiveProducts] = useState(null);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState('');
+  const [catalogRetry, setCatalogRetry] = useState(0);
+  const [searchError, setSearchError] = useState('');
+  const [searchRetry, setSearchRetry] = useState(0);
   const [catalogPageInfo, setCatalogPageInfo] = useState({ page: 1, pages: 1, total: products.length });
   const [serverSearchProducts, setServerSearchProducts] = useState(null);
   const [searchPageInfo, setSearchPageInfo] = useState({ page: 1, pages: 1, total: 0 });
   const [searchLoading, setSearchLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState('');
+  const [carouselLoading, setCarouselLoading] = useState(true);
+  const [carouselError, setCarouselError] = useState('');
+  const [carouselRetry, setCarouselRetry] = useState(0);
   const [activeNav, setActiveNav] = useState('shop');
   const [authorizedAdminKey, setAuthorizedAdminKey] = useState('');
   const [carouselSlides, setCarouselSlides] = useState(DEFAULT_CAROUSEL_SLIDES);
@@ -66,6 +73,7 @@ function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState(null);
+  const [productRouteLoading, setProductRouteLoading] = useState(false);
   const [toast, setToast] = useState('');
   const [tracking, setTracking] = useState('');
   const [trackingResult, setTrackingResult] = useState(false);
@@ -74,11 +82,13 @@ function App() {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const activeCatalogQuery = useRef('');
 
-  const catalog = liveProducts || products;
+  const catalog = liveProducts ?? (catalogLoading ? [] : products);
   activeCatalogQuery.current = `${search.trim()}\u0000${category === 'All finds' ? '' : category}`;
 
   useEffect(() => {
     let active = true;
+    setCatalogLoading(true);
+    setCatalogError('');
     apiRequest(`/products?page=1&limit=${BATCH_SIZE}`)
       .then((result) => {
         if (active) {
@@ -96,17 +106,25 @@ function App() {
       })
       .finally(() => { if (active) setCatalogLoading(false); });
     return () => { active = false; };
-  }, []);
+  }, [catalogRetry]);
 
   useEffect(() => {
     let active = true;
+    setCarouselLoading(true);
+    setCarouselError('');
     apiRequest('/storefront/carousel')
       .then(({ slides }) => {
         if (active) setCarouselSlides(carouselSlidesFromApi(slides).filter((slide) => slide.active));
       })
-      .catch((error) => { if (active) notify(error.message); });
+      .catch((error) => {
+        if (active) {
+          setCarouselError(error.message);
+          notify(error.message);
+        }
+      })
+      .finally(() => { if (active) setCarouselLoading(false); });
     return () => { active = false; };
-  }, []);
+  }, [carouselRetry]);
 
   useEffect(() => {
     const query = search.trim();
@@ -115,12 +133,14 @@ function App() {
       setServerSearchProducts(null);
       setSearchPageInfo({ page: 1, pages: 1, total: 0 });
       setSearchLoading(false);
+      setSearchError('');
       return undefined;
     }
     let active = true;
-    setServerSearchProducts(null);
     setSearchPageInfo({ page: 1, pages: 1, total: 0 });
     setSearchLoading(true);
+    setSearchError('');
+    setLoadMoreError('');
     const timer = setTimeout(() => {
       const params = new URLSearchParams({ page: '1', limit: String(BATCH_SIZE) });
       if (query) params.set('q', query);
@@ -132,12 +152,18 @@ function App() {
           setServerSearchProducts(page.items.map(productFromApi));
           setSearchPageInfo(page);
           setCatalogError('');
+          setSearchError('');
         })
-        .catch((error) => { if (active) notify(error.message); })
+        .catch((error) => {
+          if (active) {
+            setSearchError(error.message);
+            notify(error.message);
+          }
+        })
         .finally(() => { if (active) setSearchLoading(false); });
     }, 250);
     return () => { active = false; clearTimeout(timer); };
-  }, [search, category]);
+  }, [search, category, searchRetry]);
 
   useEffect(() => {
     if (!token) {
@@ -190,27 +216,39 @@ function App() {
     const syncProductRoute = async () => {
       const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
       if (pathname === '/admin/carousel') {
+        setProductRouteLoading(false);
         setSelectedProduct(null);
         setActiveNav('admin-carousel');
         return;
       }
       if (pathname === '/admin') {
+        setProductRouteLoading(false);
         setSelectedProduct(null);
         setActiveNav('admin');
         return;
       }
       const slug = window.location.pathname.match(/^\/products\/([^/]+)\/?$/)?.[1];
       if (!slug) {
+        setProductRouteLoading(false);
         setSelectedProduct(null);
         if (activeNav === 'admin' || activeNav === 'admin-carousel') setActiveNav('shop');
         return;
       }
-      if (selectedProduct?.slug === slug) return;
+      if (selectedProduct?.slug === slug) {
+        setProductRouteLoading(false);
+        return;
+      }
+      if (catalogLoading) {
+        setProductRouteLoading(true);
+        return;
+      }
       const found = catalog.find((product) => product.slug === slug);
       if (found) {
+        setProductRouteLoading(false);
         setSelectedProduct(found);
         return;
       }
+      setProductRouteLoading(true);
       try {
         const { product } = await apiRequest(`/products/${encodeURIComponent(slug)}`);
         if (active) setSelectedProduct(productFromApi(product));
@@ -219,6 +257,8 @@ function App() {
           setSelectedProduct(null);
           notify(error.message);
         }
+      } finally {
+        if (active) setProductRouteLoading(false);
       }
     };
     syncProductRoute();
@@ -227,7 +267,7 @@ function App() {
       active = false;
       window.removeEventListener('popstate', syncProductRoute);
     };
-  }, [activeNav, catalog, selectedProduct]);
+  }, [activeNav, catalog, catalogLoading, selectedProduct]);
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -329,6 +369,7 @@ function App() {
     if (isFiltered && search.trim()) params.set('q', search.trim());
     if (isFiltered && category !== 'All finds') params.set('category', category);
     setLoadingMore(true);
+    setLoadMoreError('');
     try {
       const result = await apiRequest(`/products?${params.toString()}`);
       if (queryKey !== activeCatalogQuery.current) return;
@@ -342,6 +383,7 @@ function App() {
         setCatalogPageInfo(page);
       }
     } catch (error) {
+      setLoadMoreError(error.message);
       notify(error.message);
     } finally {
       setLoadingMore(false);
@@ -431,10 +473,14 @@ function App() {
         />
 
         <main>
+        {productRouteLoading && <div className="route-loading" role="status" aria-live="polite"><span className="loading-spinner" /> Loading product details…</div>}
         {activeNav === 'shop' && (
           <>
             <DiscountCarousel
               slides={carouselSlides}
+              loading={carouselLoading}
+              error={carouselError}
+              onRetry={() => setCarouselRetry((retry) => retry + 1)}
               onAction={handleCampaignAction}
               canEdit={Boolean(authorizedAdminKey)}
               onEdit={openCarouselManager}
@@ -448,11 +494,15 @@ function App() {
               loading={catalogLoading}
               searchLoading={searchLoading}
               loadingMore={loadingMore}
+              loadMoreError={loadMoreError}
               totalProducts={search.trim() || category !== 'All finds' ? searchPageInfo.total : catalogPageInfo.total}
               canLoadMore={(search.trim() || category !== 'All finds')
                 ? searchPageInfo.page < searchPageInfo.pages
                 : catalogPageInfo.page < catalogPageInfo.pages}
-              error={catalogError}
+              error={search.trim() || category !== 'All finds' ? searchError : catalogError}
+              onRetry={() => search.trim() || category !== 'All finds'
+                ? setSearchRetry((retry) => retry + 1)
+                : setCatalogRetry((retry) => retry + 1)}
               comparison={comparison}
               wishlist={wishlist}
               onCategoryChange={selectCategory}
@@ -630,7 +680,7 @@ function Navbar({
   </header>;
 }
 
-function DiscountCarousel({ slides, onAction, canEdit = false, onEdit }) {
+function DiscountCarousel({ slides, loading, error, onRetry, onAction, canEdit = false, onEdit }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   useEffect(() => {
@@ -651,6 +701,7 @@ function DiscountCarousel({ slides, onAction, canEdit = false, onEdit }) {
     className="discount-carousel"
     aria-label="Discounts and featured collections"
     aria-roledescription="carousel"
+    aria-busy={loading}
     onMouseEnter={() => setPaused(true)}
     onMouseLeave={() => setPaused(false)}
     onFocusCapture={() => setPaused(true)}
@@ -681,6 +732,8 @@ function DiscountCarousel({ slides, onAction, canEdit = false, onEdit }) {
         })}
       </div>
     </div>
+    {loading && <p className="carousel-fetch-status" role="status"><span className="loading-dot" /> Updating promotions…</p>}
+    {error && !loading && <p className="carousel-fetch-status carousel-fetch-error" role="alert">Showing saved promotions. <button type="button" onClick={onRetry}>Retry</button></p>}
     {canEdit && <button className="promo-edit" type="button" onClick={onEdit}><Pencil size={14} /> Edit carousel</button>}
     {slides.length > 1 && <>
       <button className="promo-arrow promo-prev" aria-label="Previous promotion" onClick={() => showSlide(activeIndex - 1)}><ChevronLeft size={20} /></button>
@@ -693,8 +746,8 @@ function DiscountCarousel({ slides, onAction, canEdit = false, onEdit }) {
 }
 
 function ProductSection({
-  products: catalog, category, search, sortBy, dealsOnly, loading, searchLoading, loadingMore,
-  totalProducts, canLoadMore, error,
+  products: catalog, category, search, sortBy, dealsOnly, loading, searchLoading, loadingMore, loadMoreError,
+  totalProducts, canLoadMore, error, onRetry,
   comparison, wishlist, onCategoryChange, onSortChange, onClearSearch, onClearDeals,
   onCompare, onClearComparison, onLove, onCompareProduct, onAdd, onOpen, onLoadMore,
 }) {
@@ -723,15 +776,16 @@ function ProductSection({
       <span>{search || category !== 'All finds' || dealsOnly
         ? `${catalog.length} matching ${catalog.length === 1 ? 'product' : 'products'}`
         : totalProducts > catalog.length ? `Showing ${catalog.length} of ${totalProducts} finds` : 'Shop all finds'}</span>
-      <span>{searchLoading ? <><span className="loading-dot" /> Updating results…</> : loading ? <><span className="loading-dot" /> Updating from the shop…</> : error && !catalog.length ? 'Catalog unavailable' : 'Thoughtfully picked for you'}</span>
+      <span>{searchLoading ? <><span className="loading-dot" /> Updating results…</> : loading ? <><span className="loading-dot" /> Updating from the shop…</> : 'Thoughtfully picked for you'}</span>
     </div>
     {loading && !catalog.length && <div className="catalog-state"><span className="loading-dot" /><b>Finding the good stuff…</b></div>}
-    {error && !catalog.length && !loading && <div className="catalog-state catalog-error"><b>We couldn’t load the catalog.</b><span>{error}</span></div>}
+    {error && !loading && <div className="catalog-state catalog-error" role="alert"><b>We couldn’t refresh the {search || category !== 'All finds' ? 'results' : 'catalog'}.</b><span>{error}{catalog.length ? ' Showing the available products for now.' : ''}</span><button className="button button-outline" type="button" onClick={onRetry}>Try again</button></div>}
     {(!!catalog.length || loading || loadingMore) && <div className="product-grid">
       {catalog.map((product, index) => <ProductCard key={product.id} product={product} index={index} isLoved={wishlist.includes(product.id)} isCompared={comparison.includes(product.id)} onLove={() => onLove(product.id)} onCompare={() => onCompareProduct(product.id)} onAdd={() => onAdd(product)} onOpen={() => onOpen(product)} />)}
       {Array.from({ length: loadingMore ? 4 : loading && !catalog.length ? 8 : loading ? 4 : 0 }, (_, index) => <ProductCardSkeleton key={`skeleton-${index}`} />)}
     </div>}
     {!catalog.length && !loading && !error && <div className="empty-search"><Search size={25} /><b>No little treasures found</b><span>Try another search, category, or sort.</span></div>}
+    {loadMoreError && <div className="data-state data-state-error" role="alert"><span>More products couldn’t be loaded: {loadMoreError}</span><button className="button button-outline" type="button" onClick={onLoadMore}>Try again</button></div>}
     {canLoadMore && !searchLoading && <div className="catalog-load-more">
       <span>{loadingMore ? 'Bringing in the next shelf…' : `${catalog.length} finds in view${!dealsOnly && totalProducts > catalog.length ? ` · ${totalProducts - catalog.length} more in the shop` : ''}`}</span>
       <button className="button button-outline" type="button" onClick={onLoadMore} disabled={loadingMore}>
@@ -814,10 +868,30 @@ function OrdersView({ tracking, setTracking, token, onNotify }) {
   const [orders, setOrders] = useState([]);
   const [trackedOrder, setTrackedOrder] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [ordersLoading, setOrdersLoading] = useState(Boolean(token));
+  const [ordersError, setOrdersError] = useState('');
+  const [retryCount, setRetryCount] = useState(0);
   useEffect(() => {
-    if (!token) return;
-    apiRequest('/orders/mine', { token }).then(({ orders: result }) => setOrders(result)).catch((error) => onNotify(error.message));
-  }, [token]);
+    if (!token) {
+      setOrders([]);
+      setOrdersLoading(false);
+      setOrdersError('');
+      return undefined;
+    }
+    let active = true;
+    setOrdersLoading(true);
+    setOrdersError('');
+    apiRequest('/orders/mine', { token })
+      .then(({ orders: result }) => { if (active) setOrders(result); })
+      .catch((error) => {
+        if (active) {
+          setOrdersError(error.message);
+          onNotify(error.message);
+        }
+      })
+      .finally(() => { if (active) setOrdersLoading(false); });
+    return () => { active = false; };
+  }, [token, retryCount]);
   useEffect(() => {
     if (!token || !tracking.trim() || ['delivered', 'cancelled'].includes(trackedOrder?.status)) return undefined;
     let active = true;
@@ -842,16 +916,46 @@ function OrdersView({ tracking, setTracking, token, onNotify }) {
       setLoading(false);
     }
   };
-  return <section className="portal-page"><div className="eyebrow"><span /> YOUR LITTLE CORNER</div><h1>Your <em>orders.</em></h1><p className="portal-lead">Good things are on their way. Keep an eye on them here.</p><div className="tracking-box"><div><span className="tracking-icon"><Truck size={19} /></span><div><b>Track an order</b><small>Enter your order ID to see where it is.</small></div></div><form onSubmit={(event) => { event.preventDefault(); trackOrder(); }}><input value={tracking} onChange={(event) => { setTracking(event.target.value); setTrackedOrder(null); }} placeholder="e.g. KK-20481" /><button className="button button-dark" disabled={loading}>{loading ? 'Checking…' : <>Track <ArrowRight size={14} /></>}</button></form>{trackedOrder && <div className="tracking-result"><span className="tracking-dot" /> {trackedOrder.code} · {trackedOrder.status.replaceAll('_', ' ')}</div>}</div><div className="portal-heading"><h2>Recent orders</h2></div><div className="order-list">{orders.map((order) => <div className="order-card" key={order.code}><div className="order-thumb"><Package size={21} /></div><div className="order-summary"><b>{order.items.map((item) => item.name).join(', ')}</b><span>{order.code} <i /> {new Date(order.createdAt).toLocaleDateString()}</span></div><span className={`status-chip ${order.status === 'delivered' ? 'status-done' : 'status-way'}`}>{order.status.replaceAll('_', ' ')}</span><b>{formatPrice(order.total)}</b></div>)}{!orders.length && <p className="empty-search">{token ? 'No orders yet.' : 'Sign in to see and track your orders.'}</p>}</div><div className="reward-callout"><span><Sparkles size={18} /></span><div><b>Your deliveries bring a little surprise.</b><p>Eligible OTP-verified deliveries can earn cashback in your wallet.</p></div><ArrowRight size={17} /></div></section>;
+  return <section className="portal-page"><div className="eyebrow"><span /> YOUR LITTLE CORNER</div><h1>Your <em>orders.</em></h1><p className="portal-lead">Good things are on their way. Keep an eye on them here.</p><div className="tracking-box"><div><span className="tracking-icon"><Truck size={19} /></span><div><b>Track an order</b><small>Enter your order ID to see where it is.</small></div></div><form onSubmit={(event) => { event.preventDefault(); trackOrder(); }}><input value={tracking} onChange={(event) => { setTracking(event.target.value); setTrackedOrder(null); }} placeholder="e.g. KK-20481" /><button className="button button-dark" disabled={loading}>{loading ? 'Checking…' : <>Track <ArrowRight size={14} /></>}</button></form>{trackedOrder && <div className="tracking-result"><span className="tracking-dot" /> {trackedOrder.code} · {trackedOrder.status.replaceAll('_', ' ')}</div>}</div><div className="portal-heading"><h2>Recent orders</h2></div><div className="order-list" aria-busy={ordersLoading}>
+    {ordersLoading && <div className="data-state" role="status"><span className="loading-spinner" /> Loading your orders…</div>}
+    {ordersError && !ordersLoading && <div className="data-state data-state-error" role="alert"><span>{ordersError}</span><button className="button button-outline" type="button" onClick={() => setRetryCount((count) => count + 1)}>Try again</button></div>}
+    {!ordersLoading && !ordersError && orders.map((order) => <div className="order-card" key={order.code}><div className="order-thumb"><Package size={21} /></div><div className="order-summary"><b>{order.items.map((item) => item.name).join(', ')}</b><span>{order.code} <i /> {new Date(order.createdAt).toLocaleDateString()}</span></div><span className={`status-chip ${order.status === 'delivered' ? 'status-done' : 'status-way'}`}>{order.status.replaceAll('_', ' ')}</span><b>{formatPrice(order.total)}</b></div>)}
+    {!ordersLoading && !ordersError && !orders.length && <p className="empty-search">{token ? 'No orders yet.' : 'Sign in to see and track your orders.'}</p>}
+  </div><div className="reward-callout"><span><Sparkles size={18} /></span><div><b>Your deliveries bring a little surprise.</b><p>Eligible OTP-verified deliveries can earn cashback in your wallet.</p></div><ArrowRight size={17} /></div></section>;
 }
 
 function WalletView({ token, onNotify, onSignIn }) {
   const [account, setAccount] = useState(null);
+  const [loading, setLoading] = useState(Boolean(token));
+  const [error, setError] = useState('');
+  const [retryCount, setRetryCount] = useState(0);
   useEffect(() => {
-    if (token) apiRequest('/auth/me', { token }).then(setAccount).catch((error) => { setAccount(null); onNotify(error.message); });
-  }, [token]);
+    if (!token) {
+      setAccount(null);
+      setLoading(false);
+      setError('');
+      return undefined;
+    }
+    let active = true;
+    setLoading(true);
+    setError('');
+    apiRequest('/auth/me', { token })
+      .then((result) => { if (active) setAccount(result); })
+      .catch((requestError) => {
+        if (active) {
+          setAccount(null);
+          setError(requestError.message);
+          onNotify(requestError.message);
+        }
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [token, retryCount]);
   const walletUser = account?.user;
-  return <section className="portal-page"><div className="eyebrow"><span /> YOUR LITTLE CORNER</div><h1>Your <em>wallet.</em></h1><p className="portal-lead">A little thank-you for shopping thoughtfully.</p><div className="wallet-layout"><div className="wallet-card"><span><Wallet size={17} /> BAZARMAX WALLET</span><small>AVAILABLE BALANCE</small><strong>{formatPrice(walletUser?.walletBalance || 0)}<span>.00</span></strong><div><span>••••  ••••  ••••  2048</span><span><Sparkles size={14} /> Cashback rewards</span></div></div><div className="wallet-note"><ShieldCheck size={20} /><b>Safe, secure, yours.</b><p>Your wallet balance reflects confirmed delivery rewards.</p>{!token && <button className="text-link" onClick={onSignIn}>Sign in to view your wallet <ArrowRight size={14} /></button>}</div></div><div className="portal-heading"><h2>Recent activity</h2></div><div className="transaction-list">{(account?.transactions || []).map((transaction) => <div key={transaction._id}><span className={`transaction-mark ${transaction.type === 'cashback' ? 'earned' : 'spent'}`}><Sparkles size={15} /></span><span><b>{transaction.description}</b><small>{new Date(transaction.createdAt).toLocaleDateString()}</small></span><strong>{transaction.type === 'cashback' ? '+' : '−'} {formatPrice(transaction.amount)}</strong></div>)}{token && !account?.transactions?.length && <p className="empty-search">Your wallet activity will appear here.</p>}</div></section>;
+  return <section className="portal-page"><div className="eyebrow"><span /> YOUR LITTLE CORNER</div><h1>Your <em>wallet.</em></h1><p className="portal-lead">A little thank-you for shopping thoughtfully.</p>
+    {loading && <div className="data-state" role="status"><span className="loading-spinner" /> Loading your wallet…</div>}
+    {error && !loading && <div className="data-state data-state-error" role="alert"><span>{error}</span><button className="button button-outline" type="button" onClick={() => setRetryCount((count) => count + 1)}>Try again</button></div>}
+    <div className="wallet-layout" aria-busy={loading}><div className="wallet-card"><span><Wallet size={17} /> BAZARMAX WALLET</span><small>AVAILABLE BALANCE</small><strong>{formatPrice(walletUser?.walletBalance || 0)}<span>.00</span></strong><div><span>••••  ••••  ••••  2048</span><span><Sparkles size={14} /> Cashback rewards</span></div></div><div className="wallet-note"><ShieldCheck size={20} /><b>Safe, secure, yours.</b><p>Your wallet balance reflects confirmed delivery rewards.</p>{!token && <button className="text-link" onClick={onSignIn}>Sign in to view your wallet <ArrowRight size={14} /></button>}</div></div><div className="portal-heading"><h2>Recent activity</h2></div><div className="transaction-list" aria-busy={loading}>{loading && <div className="data-state" role="status"><span className="loading-spinner" /> Loading activity…</div>}{!loading && !error && (account?.transactions || []).map((transaction) => <div key={transaction._id}><span className={`transaction-mark ${transaction.type === 'cashback' ? 'earned' : 'spent'}`}><Sparkles size={15} /></span><span><b>{transaction.description}</b><small>{new Date(transaction.createdAt).toLocaleDateString()}</small></span><strong>{transaction.type === 'cashback' ? '+' : '−'} {formatPrice(transaction.amount)}</strong></div>)}{token && !loading && !error && !account?.transactions?.length && <p className="empty-search">Your wallet activity will appear here.</p>}</div></section>;
 }
 
 function AdminView({
@@ -864,22 +968,33 @@ function AdminView({
   const [analytics, setAnalytics] = useState(null);
   const [adminProducts, setAdminProducts] = useState(catalog);
   const [adminOrders, setAdminOrders] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [deliveryOtps, setDeliveryOtps] = useState({});
   const [analyticsProduct, setAnalyticsProduct] = useState(null);
   const [addProductOpen, setAddProductOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
   const request = (path, options = {}) => apiRequest(path, { ...options, adminKey: authorizedKey });
   const loadAdminData = async (key) => {
-    const [stats, listing, orders] = await Promise.all([
-      apiRequest('/admin/analytics', { adminKey: key }),
-      apiRequest('/admin/products', { adminKey: key }),
-      apiRequest('/admin/orders', { adminKey: key }),
-    ]);
-    setAuthorizedKey(key);
-    onAdminAuthorized(key);
-    setAnalytics(stats);
-    setAdminProducts(listing.items.map(productFromApi));
-    setAdminOrders(orders.orders);
+    setLoading(true);
+    setLoadError('');
+    try {
+      const [stats, listing, orders] = await Promise.all([
+        apiRequest('/admin/analytics', { adminKey: key }),
+        apiRequest('/admin/products', { adminKey: key }),
+        apiRequest('/admin/orders', { adminKey: key }),
+      ]);
+      setAuthorizedKey(key);
+      onAdminAuthorized(key);
+      setAnalytics(stats);
+      setAdminProducts(listing.items.map(productFromApi));
+      setAdminOrders(orders.orders);
+    } catch (error) {
+      setLoadError(error.message);
+      throw error;
+    } finally {
+      setLoading(false);
+    }
   };
   const patchProduct = async (product, changes) => {
     try {
@@ -945,7 +1060,9 @@ function AdminView({
     return () => clearInterval(timer);
   }, [authorizedKey]);
   const chartData = analytics?.dailyRevenue?.map(({ _id, revenue }) => ({ day: _id.slice(5), sales: revenue })) || [];
-  return <section className="admin-page"><div className="admin-top"><div><div className="eyebrow"><span /> THE BACKSTAGE</div><h1>Admin <em>studio.</em></h1></div><button className="button button-outline" onClick={onOpenCarouselManager}><Sparkles size={15} /> Carousel manager</button></div>{!authorizedKey ? <form className="admin-access" onSubmit={(event) => { event.preventDefault(); loadAdminData(adminKey).catch((error) => onNotify(error.message)); }}><label>Admin API key<input type="password" autoComplete="current-password" value={adminKey} onChange={(event) => setAdminKey(event.target.value)} required /></label><button className="button button-dark">Open admin studio <ArrowRight size={14} /></button></form> : <><div className="admin-tabs">{['Overview','Products','Orders'].map((item) => <button key={item} className={tab === item ? 'active' : ''} onClick={() => setTab(item)}>{item}</button>)}<span><span className="live-dot" /> CONNECTED</span></div>
+  return <section className="admin-page"><div className="admin-top"><div><div className="eyebrow"><span /> THE BACKSTAGE</div><h1>Admin <em>studio.</em></h1></div><button className="button button-outline" onClick={onOpenCarouselManager}><Sparkles size={15} /> Carousel manager</button></div>{!authorizedKey ? <><form className="admin-access" onSubmit={(event) => { event.preventDefault(); loadAdminData(adminKey).catch((error) => onNotify(error.message)); }}><label>Admin API key<input type="password" autoComplete="current-password" value={adminKey} onChange={(event) => setAdminKey(event.target.value)} required /></label><button className="button button-dark" disabled={loading}>{loading ? 'Connecting…' : <>Open admin studio <ArrowRight size={14} /></>}</button></form>{loadError && <div className="data-state data-state-error" role="alert"><span>{loadError}</span><button className="button button-outline" type="button" disabled={loading} onClick={() => loadAdminData(adminKey).catch((error) => onNotify(error.message))}>{loading ? 'Retrying…' : 'Try again'}</button></div>}</> : <><div className="admin-tabs">{['Overview','Products','Orders'].map((item) => <button key={item} className={tab === item ? 'active' : ''} onClick={() => setTab(item)}>{item}</button>)}<span><span className="live-dot" /> CONNECTED</span></div>
+    {loading && !analytics && <div className="data-state" role="status"><span className="loading-spinner" /> Loading admin data…</div>}
+    {loadError && <div className="data-state data-state-error" role="alert"><span>{loadError}</span><button className="button button-outline" type="button" disabled={loading} onClick={() => loadAdminData(authorizedKey).catch((error) => onNotify(error.message))}>{loading ? 'Retrying…' : 'Try again'}</button></div>}
     {tab === 'Overview' && analytics && <><div className="metric-grid"><Metric label="Sales today" value={formatPrice(analytics.todaySales)} change="paid orders" icon={Wallet} /><Metric label="Revenue this month" value={formatPrice(analytics.monthlyRevenue)} change="paid orders" icon={ArrowUpRight} /><Metric label="Orders this month" value={analytics.monthlyOrderVolume.toLocaleString()} change="all statuses" icon={Package} /><Metric label="Active products" value={adminProducts.filter((product) => product.visible).length.toLocaleString()} change="visible now" icon={Sparkles} /></div><div className="analytics-grid"><div className="chart-card"><div className="chart-heading"><div><span>REVENUE OVERVIEW</span><h3>Last 30 days</h3></div></div><div className="chart-legend"><i /> Sales <strong>{formatPrice(analytics.monthlyRevenue)}</strong><span>verified paid orders</span></div><div className="chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={chartData} margin={{ top: 10, right: 3, left: -25, bottom: 0 }}><defs><linearGradient id="salesFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#64896d" stopOpacity={0.19} /><stop offset="95%" stopColor="#64896d" stopOpacity={0} /></linearGradient></defs><CartesianGrid vertical={false} stroke="#e9ede8" strokeDasharray="3 5" /><XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill: '#9aa39a', fontSize: 11 }} /><Tooltip formatter={(value) => [formatPrice(value), 'Revenue']} /><Area type="monotone" dataKey="sales" stroke="#64896d" strokeWidth={2.6} fill="url(#salesFill)" /></AreaChart></ResponsiveContainer></div></div><div className="top-products"><div className="chart-heading"><div><span>PRODUCT SPOTLIGHT</span><h3>Top sellers</h3></div><button onClick={() => setTab('Products')}>See all <ArrowRight size={13} /></button></div>{analytics.topProducts.map((item, index) => { const product = adminProducts.find((entry) => entry.id === item._id); return <button className="spotlight-row" key={item._id} onClick={async () => { try {     const growth = await request(`/admin/products/${item._id}/analytics`); setAnalyticsProduct({ ...productFromApi(growth.product), sold: growth.totalUnitsSold, stock: growth.inventory, interestHistory: growth.interest.map((point) => ({ day: point._id.slice(5), interest: point.views })) }); } catch (error) { onNotify(error.message); } }}><span className="spotlight-rank">0{index + 1}</span><img src={product?.image || ''} alt="" /><span><b>{item.name}</b><small>{item.unitsSold} sold · {item.stock} in stock</small></span><strong>{item.unitsSold}<ArrowUpRight size={12} /></strong></button>; })}</div></div>{analyticsProduct && <ProductGrowth product={analyticsProduct} onClose={() => setAnalyticsProduct(null)} />}<div className="admin-footnote"><ShieldCheck size={15} /> Analytics reflect orders recorded in the database.</div></>}
     {tab === 'Products' && <div className="inventory-card">
       <div className="inventory-heading">
@@ -1458,20 +1575,31 @@ function ProductModal({ product, token, onNotify, onClose, onAdd, isLoved, onLov
   const [review, setReview] = useState('');
   const [rating, setRating] = useState(5);
   const [reviews, setReviews] = useState([]);
+  const [reviewsLoading, setReviewsLoading] = useState(true);
+  const [reviewsError, setReviewsError] = useState('');
+  const [reviewsRetry, setReviewsRetry] = useState(0);
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
   const [selectedMediaIndex, setSelectedMediaIndex] = useState(0);
   const media = productMediaFrom(product);
   const activeMedia = media[selectedMediaIndex];
   useEffect(() => {
+    let active = true;
     setSelectedMediaIndex(0);
+    setReviews([]);
+    setReviewsLoading(true);
+    setReviewsError('');
     apiRequest(`/products/${encodeURIComponent(product.slug)}/reviews`)
-      .then(({ reviews: entries }) => setReviews(entries))
-      .catch((error) => { setReviews([]); onNotify(error.message); });
+      .then(({ reviews: entries }) => { if (active) setReviews(entries); })
+      .catch((error) => { if (active) setReviewsError(error.message); })
+      .finally(() => { if (active) setReviewsLoading(false); });
     apiRequest(`/products/${encodeURIComponent(product.slug)}/interest`, { method: 'POST' })
-      .catch((error) => onNotify(error.message));
-  }, [product.slug]);
+      .catch((error) => { if (active) onNotify(error.message); });
+    return () => { active = false; };
+  }, [product.slug, reviewsRetry]);
   const submitReview = async (event) => {
     event.preventDefault();
     if (!token) return onNotify('Sign in before writing a review.');
+    setReviewSubmitting(true);
     try {
       await apiRequest(`/products/${encodeURIComponent(product.slug)}/reviews`, {
         method: 'POST', token, body: JSON.stringify({ rating, comment: review.trim() }),
@@ -1479,6 +1607,7 @@ function ProductModal({ product, token, onNotify, onClose, onAdd, isLoved, onLov
       setReviewSent(true);
       setReviewOpen(false);
     } catch (error) { onNotify(error.message); }
+    finally { setReviewSubmitting(false); }
   };
   return <motion.div className="overlay modal-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
     <motion.div className="product-modal" initial={{ opacity: 0, y: 18, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 12, scale: 0.98 }}>
@@ -1504,9 +1633,11 @@ function ProductModal({ product, token, onNotify, onClose, onAdd, isLoved, onLov
         <div className="modal-perks"><span><Truck size={14} /> Delivery across Bangladesh</span><span><ShieldCheck size={14} /> 7-day easy returns</span></div>
         <div className="review-section">
           <div className="review-section-heading"><b>Customer reviews ({reviews.length})</b><button onClick={() => setReviewOpen((open) => !open)}>{reviewOpen ? 'Close' : 'Write a review'} <ArrowRight size={12} /></button></div>
+          {reviewsLoading && <div className="data-state" role="status"><span className="loading-spinner" /> Loading reviews…</div>}
+          {reviewsError && !reviewsLoading && <div className="data-state data-state-error" role="alert"><span>Reviews couldn’t be loaded.</span><button className="button button-outline" type="button" onClick={() => setReviewsRetry((count) => count + 1)}>Try again</button></div>}
           {reviews.map((entry) => <div className="review-snippet" key={entry._id}><span className="review-avatar">{entry.user?.name?.[0] || 'K'}</span><span><b>{entry.comment}</b><small>{entry.user?.name || 'Customer'}{entry.verifiedPurchase ? ' · Verified purchase' : ''}</small></span><div>{'★'.repeat(entry.rating)}</div></div>)}
           {reviewSent && <div className="review-confirm"><Check size={13} /> Thanks for sharing a little love. Your review is awaiting moderation.</div>}
-          {reviewOpen && <form className="review-form" onSubmit={submitReview}><label>Your rating <span>{[1,2,3,4,5].map((score) => <button type="button" key={score} aria-label={`${score} stars`} onClick={() => setRating(score)}><Star size={15} fill={score <= rating ? 'currentColor' : 'none'} /></button>)}</span></label><textarea value={review} onChange={(event) => setReview(event.target.value)} placeholder="What did you think?" required maxLength={1000} /><button className="button button-dark" type="submit">Share your review</button></form>}
+          {reviewOpen && <form className="review-form" onSubmit={submitReview}><label>Your rating <span>{[1,2,3,4,5].map((score) => <button type="button" key={score} aria-label={`${score} stars`} onClick={() => setRating(score)}><Star size={15} fill={score <= rating ? 'currentColor' : 'none'} /></button>)}</span></label><textarea value={review} onChange={(event) => setReview(event.target.value)} placeholder="What did you think?" required maxLength={1000} /><button className="button button-dark" type="submit" disabled={reviewSubmitting}>{reviewSubmitting ? 'Sharing…' : 'Share your review'}</button></form>}
         </div>
       </div>
     </motion.div>
