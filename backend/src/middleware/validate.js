@@ -10,10 +10,14 @@ const bangladeshPhone = z.string().trim().min(7).max(20).refine((value) => {
 
 export const registerBody = z.object({
   name: z.string().trim().min(1).max(100),
-  username: z.string().trim().min(3).max(30),
+  username: z.string().trim().min(3).max(30).optional(),
   email: z.string().trim().email().max(254),
   phone: bangladeshPhone.optional(),
   password: z.string().min(10).max(128),
+}).strict();
+
+export const firebaseAuthBody = z.object({
+  idToken: z.string().min(1).max(8192),
 }).strict();
 
 export const loginBody = z.object({

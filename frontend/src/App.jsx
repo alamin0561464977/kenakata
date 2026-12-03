@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight, ArrowUpRight, BadgeCheck, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Cpu,
   ChevronUp, CircleHelp, Heart, ImagePlus, KeyRound, LayoutDashboard, Leaf, LockKeyhole, Mail, MapPin, Menu, Minus, Moon, Package, Pencil, Phone, Plus, Search,
-  ShieldCheck, ShoppingBag, SlidersHorizontal, Sparkles, Star, Sun, Truck, UserRound,
+  ShieldCheck, ShoppingBag, ShoppingCart, SlidersHorizontal, Sparkles, Star, Sun, Truck, UserRound,
   Upload, Video, Wallet, X, Zap, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
@@ -19,6 +19,13 @@ import {
   productPageFromApi,
   PRODUCT_BATCH_SIZE,
 } from './api';
+import { authErrorMessage } from './auth/useAuthError';
+import {
+  exchangeFirebaseSession,
+  isFirebaseConfigured,
+  signOutFirebase,
+  subscribeToFirebaseUser,
+} from './auth/firebase';
 
 const BATCH_SIZE = PRODUCT_BATCH_SIZE;
 const MAX_PROMO_SLIDES = 3;
@@ -87,7 +94,6 @@ function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [orderCount, setOrderCount] = useState(0);
   const [cartOpen, setCartOpen] = useState(false);
-  const [accountOpen, setAccountOpen] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -228,6 +234,21 @@ function App() {
   }, [token]);
 
   useEffect(() => {
+    if (!isFirebaseConfigured()) return undefined;
+    let active = true;
+    const unsubscribe = subscribeToFirebaseUser((firebaseUser) => {
+      if (!firebaseUser) return;
+      exchangeFirebaseSession(firebaseUser)
+        .then((session) => { if (active) setSession(session.token, session.user); })
+        .catch((error) => { if (active) notify(authErrorMessage(error)); });
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [setSession]);
+
+  useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
   }, [theme]);
 
@@ -353,6 +374,11 @@ function App() {
   const subtotal = cart.reduce((sum, product) => sum + product.price * product.quantity, 0);
 
   const notify = (message) => setToast(message);
+  const navigateToAuth = (page) => {
+    const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    window.history.pushState({}, '', `/${page}?redirect=${encodeURIComponent(returnTo)}`);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  };
   const openProduct = (product) => {
     window.history.pushState({}, '', `/products/${product.slug}`);
     setSelectedProduct(product);
@@ -363,7 +389,7 @@ function App() {
   };
   const openAccount = () => {
     if (!user) {
-      setAccountOpen(true);
+      navigateToAuth('login');
       return;
     }
     if (window.location.pathname !== '/account') window.history.pushState({}, '', '/account');
@@ -630,10 +656,15 @@ function App() {
           </>
         )}
         {activeNav === 'orders' && <OrdersView tracking={tracking} setTracking={setTracking} token={token} onNotify={notify} />}
-        {activeNav === 'wallet' && <WalletView token={token} onNotify={notify} onSignIn={() => setAccountOpen(true)} />}
+        {activeNav === 'wallet' && <WalletView token={token} onNotify={notify} onSignIn={() => navigateToAuth('login')} />}
         {activeNav === 'account' && <AccountDashboard token={token} user={user} wishlistCount={wishlist.length}
           onUserUpdated={(updatedUser) => setSession(token, updatedUser)}
-          onSignIn={() => setAccountOpen(true)} onSignOut={() => { clearSession(); setActiveNav('shop'); window.history.replaceState({}, '', '/'); }}
+          onSignIn={() => navigateToAuth('login')} onSignOut={async () => {
+            try { await signOutFirebase(); } catch (error) { notify(authErrorMessage(error)); }
+            clearSession();
+            setActiveNav('shop');
+            window.history.replaceState({}, '', '/');
+          }}
           onNotify={notify} />}
         {activeNav === 'policy' && <PolicyPage page={policyPage} onBack={() => selectNav('shop')} onNavigatePolicy={navigatePolicy} />}
         {activeNav === 'admin' && <AdminView
@@ -672,13 +703,7 @@ function App() {
 
       <AnimatePresence>{cartOpen && <CartDrawer cart={cart} subtotal={subtotal} onClose={() => setCartOpen(false)} onQuantity={changeQuantity} onCheckout={() => { setCartOpen(false); setCheckoutOpen(true); }} />}</AnimatePresence>
       <AnimatePresence>{compareOpen && <CompareModal items={catalog.filter((product) => comparison.includes(product.id))} onClose={() => setCompareOpen(false)} onRemove={toggleCompare} />}</AnimatePresence>
-      <AnimatePresence>{accountOpen && <AccountModal user={null} onClose={() => setAccountOpen(false)} onAuth={(session) => {
-        setSession(session.token, session.user);
-        setAccountOpen(false);
-        window.history.pushState({}, '', '/account');
-        setActiveNav('account');
-      }} onSignOut={clearSession} wishlistCount={wishlist.length} orderCount={0} />}</AnimatePresence>
-      <AnimatePresence>{checkoutOpen && <CheckoutModal cart={cart} subtotal={subtotal} token={token} onClose={() => setCheckoutOpen(false)} onSignIn={() => { setCheckoutOpen(false); setAccountOpen(true); }} onComplete={(order) => { clearCart(); setCheckoutOpen(false); setActiveNav('orders'); setTracking(order.code); setOrderCount((count) => count + 1); notify(`Order ${order.code} placed for ${formatPrice(order.total)}.`); }} onError={notify} />}</AnimatePresence>
+      <AnimatePresence>{checkoutOpen && <CheckoutModal cart={cart} subtotal={subtotal} token={token} onClose={() => setCheckoutOpen(false)} onSignIn={() => { setCheckoutOpen(false); navigateToAuth('login'); }} onComplete={(order) => { clearCart(); setCheckoutOpen(false); setActiveNav('orders'); setTracking(order.code); setOrderCount((count) => count + 1); notify(`Order ${order.code} placed for ${formatPrice(order.total)}.`); }} onError={notify} />}</AnimatePresence>
       <AnimatePresence>{toast && <motion.div className="toast" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 15 }}><Check size={16} />{toast}</motion.div>}</AnimatePresence>
     </div>
   );
@@ -774,9 +799,13 @@ function Navbar({
       <div className="header-actions">
         <button className="header-orders" onClick={() => onSelectNav('orders')} aria-label={`My orders, ${orderCount} orders`}><Package size={17} /><span>Orders</span>{orderCount > 0 && <b>{orderCount}</b>}</button>
         <button className="icon-button theme-toggle" aria-label="Toggle dark mode" onClick={onToggleTheme}>{theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}</button>
-        <button className="icon-button account-button" aria-label={user ? `Your account, ${user.name}` : 'Your account'} onClick={onOpenAccount}><UserRound size={18} />{user && <i className="account-status-dot" />}</button>
+        {user
+          ? <button className="account-profile-button" aria-label={`Your account, ${user.name}`} onClick={onOpenAccount}>
+            {user.avatarUrl ? <img src={user.avatarUrl} alt="" /> : <span>{user.name?.[0]?.toUpperCase() || <UserRound size={17} />}</span>}
+          </button>
+          : <button className="header-login-button" type="button" onClick={onOpenAccount}>Login <ArrowRight size={14} /></button>}
         <button className="bag-button" onClick={onOpenCart} aria-label={`Shopping bag, ${cartCount} items`}>
-          <ShoppingBag size={18} /><span>Bag</span><b>{cartCount}</b>
+          <ShoppingCart size={18} /><span>Bag</span><b>{cartCount}</b>
         </button>
       </div>
     </div>
@@ -2180,84 +2209,6 @@ function StoreFooter({ onSelectNav, onNavigatePolicy }) {
 
 function CompareModal({ items, onClose, onRemove }) {
   return <motion.div className="overlay modal-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(event) => event.target === event.currentTarget && onClose()}><motion.div className="compare-modal" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }}><div className="compare-heading"><div><div className="eyebrow"><span /> A CLOSER LOOK</div><h2>Find the one that <em>feels right.</em></h2></div><button className="icon-button" onClick={onClose} aria-label="Close comparison"><X size={19} /></button></div>{items.length ? <div className="compare-table"><div className="compare-attribute">The good stuff</div>{items.map((product) => <div className="compare-product" key={product.id}><button className="compare-remove" onClick={() => onRemove(product.id)} aria-label={`Remove ${product.name}`}><X size={13} /></button><img src={product.image} alt={product.name} /><b>{product.name}</b></div>)}<div className="compare-attribute">Price</div>{items.map((product) => <strong key={product.id}>{formatPrice(product.price)}</strong>)}<div className="compare-attribute">Category</div>{items.map((product) => <span key={product.id}>{product.category}</span>)}<div className="compare-attribute">Customer rating</div>{items.map((product) => <span className="compare-rating" key={product.id}><Star size={12} fill="currentColor" /> {product.rating} ({product.reviews})</span>)}<div className="compare-attribute">Availability</div>{items.map((product) => <span key={product.id}>{product.stock < 15 ? `Only ${product.stock} left` : 'In stock'}</span>)}</div> : <p className="compare-empty">Add at least one product to compare.</p>}</motion.div></motion.div>;
-}
-
-function AccountModal({ user, onClose, onAuth, onSignOut, wishlistCount }) {
-  const [mode, setMode] = useState('login');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [resetRequested, setResetRequested] = useState(false);
-  const submit = async (event) => {
-    event.preventDefault();
-    setError('');
-    setBusy(true);
-    const form = Object.fromEntries(new FormData(event.currentTarget));
-    try {
-      if (mode === 'reset') {
-        if (!resetRequested) {
-          await apiRequest('/auth/password-reset/request', { method: 'POST', body: JSON.stringify({ email: form.email }) });
-          setResetRequested(true);
-          return;
-        }
-        await apiRequest('/auth/password-reset/complete', {
-          method: 'POST',
-          body: JSON.stringify({ email: form.email, code: form.code, password: form.password }),
-        });
-        setMode('login');
-        setResetRequested(false);
-        setError('Password reset. You can now sign in with your new password.');
-        return;
-      }
-      const { token: authToken, user: authUser } = await apiRequest(`/auth/${mode === 'login' ? 'login' : 'register'}`, { method: 'POST', body: JSON.stringify(form) });
-      onAuth({ token: authToken, user: authUser });
-    } catch (requestError) { setError(requestError.message); }
-    finally { setBusy(false); }
-  };
-  const isReset = mode === 'reset';
-  return <motion.div className="overlay modal-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-    onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-    <motion.div className="account-modal" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }}>
-      <button className="modal-close icon-button" onClick={onClose} aria-label="Close account"><X size={19} /></button>
-      {user ? <>
-        <span className="account-avatar">{user.name?.[0] || 'K'}</span>
-        <div className="eyebrow"><span /> YOUR LITTLE CORNER</div>
-        <h2>Good to see you,<br /><em>{user.name}.</em></h2>
-        <p>{user.email}</p>
-        <div className="account-links">
-          <button onClick={onClose}><Heart size={17} /><span><b>Your wishlist</b><small>{wishlistCount} saved finds</small></span><ChevronRight size={16} /></button>
-          <button onClick={onClose}><Package size={17} /><span><b>Your orders</b><small>Track a delivery in My orders</small></span><ChevronRight size={16} /></button>
-          <button><Wallet size={17} /><span><b>Wallet balance</b><small>{formatPrice(user.walletBalance || 0)}</small></span><ChevronRight size={16} /></button>
-        </div>
-        <div className="account-signout"><button onClick={() => { onSignOut(); onClose(); }}>Sign out</button></div>
-      </> : <>
-        <div className="eyebrow"><span /> YOUR BAZARMAX ACCOUNT</div>
-        <h2>{mode === 'login' ? 'Welcome back.' : mode === 'register' ? 'Create your account.' : 'Reset your password.'}</h2>
-        <p>{isReset ? 'We’ll email a one-time code to verify your account.' : 'Sign in to save your orders and manage your account.'}</p>
-        <form className="account-form" onSubmit={submit}>
-          {mode === 'register' && <>
-            <label>Full name<input name="name" autoComplete="name" required /></label>
-            <label>Username<input name="username" autoComplete="username" minLength="3" required /></label>
-            <label>Phone<input name="phone" autoComplete="tel" /></label>
-          </>}
-          <label>Email<input type="email" name="email" autoComplete="email" required /></label>
-          {isReset && resetRequested && <label>Verification code<input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required /></label>}
-          {(!isReset || resetRequested) && <label>{isReset ? 'New password' : 'Password'}
-            <input type="password" name="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength="10" maxLength="128" required />
-          </label>}
-          {error && <p className={error.startsWith('Password reset.') ? 'form-success' : 'form-error'} role="status">{error}</p>}
-          <button className="button button-dark" disabled={busy}>
-            {busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : mode === 'register' ? 'Create account' : resetRequested ? 'Set new password' : 'Send reset code'}
-          </button>
-        </form>
-        <div className="account-signout">
-          {mode === 'login' ? <>
-            New here? <button onClick={() => { setError(''); setMode('register'); }}>Create account</button>
-            <button onClick={() => { setError(''); setMode('reset'); }}>Forgot password?</button>
-          </> : <button onClick={() => { setError(''); setResetRequested(false); setMode('login'); }}>Back to sign in</button>}
-        </div>
-      </>}
-    </motion.div>
-  </motion.div>;
 }
 
 function CheckoutModal({ cart, subtotal, token, onClose, onSignIn, onComplete, onError }) {

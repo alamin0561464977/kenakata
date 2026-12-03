@@ -2,17 +2,24 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   carouselConfigBody, categorySchemaBody, contactChangeBody, contactVerifyBody,
-  createProductBody, orderBody, passwordResetCompleteBody, profileBody, registerBody,
+  createProductBody, firebaseAuthBody, orderBody, passwordResetCompleteBody, profileBody, registerBody,
   reviewBody, updateProductBody,
 } from '../src/middleware/validate.js';
 
 test('registration validation rejects unknown fields and weak passwords', () => {
   const valid = { name: 'Sadia Rahman', username: 'sadia', email: 'sadia@example.com', password: 'a-strong-password' };
   assert.equal(registerBody.safeParse(valid).success, true);
+  assert.equal(registerBody.safeParse({ name: 'Sadia Rahman', email: 'sadia@example.com', password: 'a-strong-password' }).success, true);
   assert.equal(registerBody.safeParse({ ...valid, phone: '+880 1712 345678' }).success, true);
   assert.equal(registerBody.safeParse({ ...valid, phone: 'not-a-number' }).success, false);
   assert.equal(registerBody.safeParse({ ...valid, isAdmin: true }).success, false);
   assert.equal(registerBody.safeParse({ ...valid, password: 'short' }).success, false);
+});
+
+test('Firebase session exchange accepts only a bounded ID token', () => {
+  assert.equal(firebaseAuthBody.safeParse({ idToken: 'valid-id-token' }).success, true);
+  assert.equal(firebaseAuthBody.safeParse({ idToken: '' }).success, false);
+  assert.equal(firebaseAuthBody.safeParse({ idToken: 'valid-id-token', email: 'forged@example.com' }).success, false);
 });
 
 test('account contact and password changes require well-formed verification inputs', () => {

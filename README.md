@@ -14,7 +14,11 @@ an explicit loading or error state rather than substituting sample products.
 2. Copy `backend/.env.example` to `backend/.env`; set a strong `JWT_SECRET`
    and `ADMIN_API_KEY`. Backend environment values are loaded from that file.
    The frontend uses `frontend/.env` for `VITE_API_BASE_URL` (see
-   `frontend/.env.example`); `/api` is the default.
+   `frontend/.env.example`); `/api` is the default. Add the Firebase web
+   configuration values shown in that example, and enable Email/Password,
+   Google, and Facebook providers in the Firebase console. The API also needs
+   Firebase Admin credentials via Application Default Credentials or the
+   `FIREBASE_SERVICE_ACCOUNT_JSON` environment variable.
 3. Run `npm run install:all`, then `npm run dev`. The Vite storefront is at
    `http://localhost:5181`; the API listens on port 5202.
 4. `npm run build:backend` validates the API entrypoints and

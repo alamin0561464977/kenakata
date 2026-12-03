@@ -1,0 +1,45 @@
+import { useState } from 'react';
+
+const errorMessages = {
+  'firebase/not-configured': 'অ্যাকাউন্ট সেবা এখনো সেটআপ করা হয়নি। অনুগ্রহ করে পরে আবার চেষ্টা করুন।',
+  'auth/email-already-in-use': 'এই ইমেইল দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট আছে। সাইন ইন করুন।',
+  'auth/invalid-email': 'সঠিক ইমেইল ঠিকানা লিখুন।',
+  'auth/invalid-credential': 'ইমেইল অথবা পাসওয়ার্ড সঠিক নয়।',
+  'auth/user-not-found': 'এই ইমেইলে কোনো অ্যাকাউন্ট পাওয়া যায়নি।',
+  'auth/wrong-password': 'ইমেইল অথবা পাসওয়ার্ড সঠিক নয়।',
+  'auth/weak-password': 'আরও শক্তিশালী পাসওয়ার্ড ব্যবহার করুন।',
+  'auth/user-disabled': 'এই অ্যাকাউন্টটি সাময়িকভাবে বন্ধ আছে। সহায়তার জন্য যোগাযোগ করুন।',
+  'auth/popup-blocked': 'ব্রাউজার পপ-আপ আটকে দিয়েছে। পপ-আপ চালু করে আবার চেষ্টা করুন।',
+  'auth/popup-closed-by-user': 'সাইন-ইন উইন্ডো বন্ধ হয়েছে। আবার চেষ্টা করুন।',
+  'auth/cancelled-popup-request': 'আরেকটি সাইন-ইন উইন্ডো খোলা আছে। সেটি সম্পন্ন করে আবার চেষ্টা করুন।',
+  'auth/account-exists-with-different-credential': 'এই ইমেইল অন্য একটি সাইন-ইন পদ্ধতির সঙ্গে যুক্ত।',
+  'auth/operation-not-allowed': 'এই সাইন-ইন পদ্ধতিটি এখন চালু নেই। সহায়তার জন্য যোগাযোগ করুন।',
+  'auth/unauthorized-domain': 'এই ওয়েবসাইটের ডোমেইন Firebase-এ অনুমোদিত নয়।',
+  'auth/network-request-failed': 'ইন্টারনেট সংযোগে সমস্যা হয়েছে। সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।',
+  'auth/too-many-requests': 'অনেকবার চেষ্টা করা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।',
+};
+
+export function authErrorMessage(error) {
+  const code = error?.code;
+  if (errorMessages[code]) return errorMessages[code];
+
+  const message = String(error?.message || '').toLowerCase();
+  if (message.includes('fetch failed') || message.includes('failed to fetch') || message.includes('networkerror')) {
+    return 'সার্ভারের সঙ্গে সংযোগ করা যাচ্ছে না। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।';
+  }
+  if (message.includes('already linked') || message.includes('already exists') || message.includes('duplicate')) {
+    return 'এই ইমেইল দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট আছে। সাইন ইন করুন।';
+  }
+  if (message.includes('verified email') || message.includes('verify your email')) return 'এই সাইন-ইন পদ্ধতি ব্যবহার করতে আগে ইমেইল যাচাই করুন।';
+  if (message.includes('email or password is incorrect')) return 'ইমেইল অথবা পাসওয়ার্ড সঠিক নয়।';
+  return 'দুঃখিত, সাময়িক সমস্যা হয়েছে। আবার চেষ্টা করুন।';
+}
+
+export default function useAuthError() {
+  const [error, setError] = useState('');
+  return {
+    error,
+    clearError: () => setError(''),
+    handleError: (reason) => setError(authErrorMessage(reason)),
+  };
+}

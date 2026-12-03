@@ -2,13 +2,14 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import multer from 'multer';
+import { randomBytes } from 'node:crypto';
 import User from '../models/User.js';
 import UserVerification from '../models/UserVerification.js';
 import WalletTransaction from '../models/WalletTransaction.js';
 import { requireAuth } from '../middleware/auth.js';
 import {
   validateBody, registerBody, loginBody, profileBody, contactChangeBody,
-  contactVerifyBody, passwordResetRequestBody, passwordResetCompleteBody,
+  contactVerifyBody, passwordResetRequestBody, passwordResetCompleteBody, firebaseAuthBody,
 } from '../middleware/validate.js';
 import { sendVerificationCode, sendWelcomeEmail } from '../services/email.js';
 import { sendVerificationSms } from '../services/sms.js';
@@ -17,6 +18,7 @@ import {
   normalizeBangladeshPhone,
 } from '../services/userVerification.js';
 import { uploadUserAvatar } from '../services/cloudinary.js';
+import { verifyFirebaseIdToken } from '../services/firebaseAuth.js';
 
 const router = Router();
 const avatarUpload = multer({
@@ -36,16 +38,20 @@ function issueToken(user) {
   return jwt.sign({ sub: user.id }, process.env.JWT_SECRET, { algorithm: 'HS256', expiresIn: '12h' });
 }
 
+function generatedUsername() {
+  return `customer-${randomBytes(10).toString('hex')}`;
+}
+
 router.post('/register', validateBody(registerBody), async (req, res, next) => {
   try {
     const { name, username, email, phone, password } = req.body;
-    if (![name, username, email, password].every((value) => typeof value === 'string' && value.trim())) {
-      return res.status(400).json({ error: 'Name, username, email and password are required.' });
+    if (![name, email, password].every((value) => typeof value === 'string' && value.trim())) {
+      return res.status(400).json({ error: 'Name, email and password are required.' });
     }
     if (password.length < 10 || password.length > 128) return res.status(400).json({ error: 'Password must be 10–128 characters.' });
     const passwordHash = await bcrypt.hash(password, 12);
     const user = await User.create({
-      name, username, email, phone: phone ? normalizeBangladeshPhone(phone) : undefined, passwordHash,
+      name, username: username || generatedUsername(), email, phone: phone ? normalizeBangladeshPhone(phone) : undefined, passwordHash,
     });
     try {
       await sendWelcomeEmail(user.email, user.name);
@@ -53,6 +59,47 @@ router.post('/register', validateBody(registerBody), async (req, res, next) => {
       console.error('Welcome email failed:', emailError);
     }
     return res.status(201).json({ token: issueToken(user), user: publicUser(user) });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/firebase', validateBody(firebaseAuthBody), async (req, res, next) => {
+  try {
+    const identity = await verifyFirebaseIdToken(req.body.idToken);
+    const email = identity.email?.toLowerCase().trim();
+    if (!email || !identity.uid) return res.status(400).json({ error: 'A verified email is required for this sign-in method.' });
+
+    let user = await User.findOne({ firebaseUid: identity.uid }).select('+firebaseUid');
+    if (!user) {
+      user = await User.findOne({ email }).select('+firebaseUid');
+      if (user && user.firebaseUid !== identity.uid && !identity.email_verified) {
+        return res.status(403).json({ error: 'Verify your email address before linking this sign-in method.' });
+      }
+      if (user && user.firebaseUid && user.firebaseUid !== identity.uid) {
+        return res.status(409).json({ error: 'This email is already linked to another sign-in method.' });
+      }
+    }
+
+    if (!user) {
+      const passwordHash = await bcrypt.hash(randomBytes(32).toString('hex'), 12);
+      user = await User.create({
+        name: identity.name?.trim() || email.split('@')[0],
+        username: generatedUsername(),
+        email,
+        emailVerified: Boolean(identity.email_verified),
+        avatarUrl: identity.picture || '',
+        firebaseUid: identity.uid,
+        passwordHash,
+      });
+    } else {
+      user.firebaseUid = identity.uid;
+      user.emailVerified = Boolean(identity.email_verified);
+      if (!user.avatarUrl && identity.picture) user.avatarUrl = identity.picture;
+      await user.save();
+    }
+
+    return res.json({ token: issueToken(user), user: publicUser(user) });
   } catch (error) {
     return next(error);
   }
