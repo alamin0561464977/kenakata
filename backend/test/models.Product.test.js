@@ -10,6 +10,7 @@ test('product schema accepts Cloudinary image galleries, HTTPS video, and discou
       name: 'Learning kit',
       slug: 'learning-kit',
       category: 'Kids & Learning',
+      attributes: { material: 'Bamboo', age_range: '3-6 years' },
       price: 800,
       originalPrice: 1000,
       compareAtPrice: 1000,
@@ -28,6 +29,7 @@ test('product schema accepts Cloudinary image galleries, HTTPS video, and discou
     });
 
     await assert.doesNotReject(product.validate());
+    assert.deepEqual(product.attributes, { material: 'Bamboo', age_range: '3-6 years' });
   } finally {
     if (previousCloudName === undefined) delete process.env.CLOUDINARY_CLOUD_NAME;
     else process.env.CLOUDINARY_CLOUD_NAME = previousCloudName;

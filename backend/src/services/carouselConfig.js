@@ -38,7 +38,7 @@ export const DEFAULT_CAROUSEL_SLIDES = [
 ];
 
 export function normalizeCarouselSlides(slides) {
-  return (Array.isArray(slides) ? slides : []).map((slide, index) => {
+  return (Array.isArray(slides) ? slides : []).slice(0, 3).map((slide, index) => {
     const discountPercent = Number(slide.discountPercent) || 0;
     const category = slide.actionValue && slide.actionType === 'category'
       ? slide.actionValue

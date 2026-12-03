@@ -1,6 +1,12 @@
 import { Router } from 'express';
 import CarouselConfig from '../models/CarouselConfig.js';
+import CategorySchema from '../models/CategorySchema.js';
+import Product from '../models/Product.js';
+import ProductReview from '../models/ProductReview.js';
+import Order from '../models/Order.js';
+import { requireAuth } from '../middleware/auth.js';
 import { DEFAULT_CAROUSEL_SLIDES, normalizeCarouselSlides } from '../services/carouselConfig.js';
+import { canonicalCategoryName, categoryQueryValues } from '../services/categoryNames.js';
 
 const router = Router();
 
@@ -12,6 +18,74 @@ router.get('/carousel', async (_req, res, next) => {
     return res.json({
       slides: activeSlides.length ? activeSlides : DEFAULT_CAROUSEL_SLIDES,
       configured: Boolean(config),
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get('/category-schemas', async (_req, res, next) => {
+  try {
+    const schemas = await CategorySchema.find({}).sort({ category: 1 }).lean();
+    return res.json({ schemas });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get('/recommendations', requireAuth, async (req, res, next) => {
+  try {
+    const orders = await Order.find({ user: req.auth.sub, status: { $ne: 'cancelled' } })
+      .sort({ createdAt: -1 })
+      .limit(30)
+      .select('items.product')
+      .lean();
+    const purchasedIds = [...new Set(orders.flatMap((order) => order.items.map((item) => String(item.product))))];
+    const purchasedProducts = purchasedIds.length
+      ? await Product.find({ _id: { $in: purchasedIds }, visible: true }).select('category').lean()
+      : [];
+    const categoryScores = new Map();
+    purchasedProducts.forEach(({ category }) => {
+      const canonical = canonicalCategoryName(category);
+      categoryScores.set(canonical, (categoryScores.get(canonical) || 0) + 1);
+    });
+
+    let categories = [...categoryScores.entries()]
+      .sort((left, right) => right[1] - left[1])
+      .map(([category]) => category)
+      .slice(0, 4);
+    const personalized = categories.length > 0;
+    if (!categories.length) {
+      const trends = await Product.aggregate([
+        { $match: { visible: true, stock: { $gt: 0 } } },
+        { $group: { _id: '$category', sold: { $sum: '$unitsSold' }, count: { $sum: 1 } } },
+        { $sort: { sold: -1, count: -1, _id: 1 } },
+        { $limit: 4 },
+      ]);
+      categories = trends.map((entry) => entry._id);
+    }
+
+    const items = categories.length ? await Product.find({
+      visible: true,
+      category: { $in: [...new Set(categories.flatMap(categoryQueryValues))] },
+      ...(purchasedIds.length ? { _id: { $nin: purchasedIds } } : {}),
+    }).sort({ unitsSold: -1, createdAt: -1 }).limit(24).lean() : [];
+    const ratings = items.length ? await ProductReview.aggregate([
+      { $match: { approved: true, product: { $in: items.map((item) => item._id) } } },
+      { $group: { _id: '$product', average: { $avg: '$rating' }, count: { $sum: 1 } } },
+    ]) : [];
+    const ratingByProduct = new Map(ratings.map((entry) => [String(entry._id), entry]));
+    const itemsByCategory = new Map(categories.map((category) => [category, []]));
+    items.forEach((product) => {
+      const group = itemsByCategory.get(canonicalCategoryName(product.category));
+      if (group && group.length < 6) {
+        const rating = ratingByProduct.get(String(product._id));
+        group.push({ ...product, rating: rating?.average || 0, reviewCount: rating?.count || 0 });
+      }
+    });
+    return res.json({
+      personalized,
+      categories: categories.map((category) => ({ category, items: itemsByCategory.get(category) || [] })),
     });
   } catch (error) {
     return next(error);

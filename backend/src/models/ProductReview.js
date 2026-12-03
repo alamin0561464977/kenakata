@@ -5,6 +5,11 @@ const reviewSchema = new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   rating: { type: Number, required: true, min: 1, max: 5, validate: Number.isInteger },
   comment: { type: String, required: true, trim: true, maxlength: 1000 },
+  photos: {
+    type: [{ type: String, trim: true, maxlength: 2048 }],
+    default: [],
+    validate: (photos) => photos.length <= 4,
+  },
   verifiedPurchase: { type: Boolean, default: false },
   approved: { type: Boolean, default: false },
 }, { timestamps: true, strict: 'throw' });

@@ -1,12 +1,18 @@
 import { z } from 'zod';
 
 const objectId = z.string().regex(/^[a-f\d]{24}$/i, 'A valid product ID is required.');
+const bangladeshPhone = z.string().trim().min(7).max(20).refine((value) => {
+  const compact = value.replace(/[\s()-]/g, '');
+  return /^01[3-9]\d{8}$/.test(compact)
+    || /^8801[3-9]\d{8}$/.test(compact)
+    || /^\+8801[3-9]\d{8}$/.test(compact);
+}, 'Enter a valid Bangladesh mobile number.');
 
 export const registerBody = z.object({
   name: z.string().trim().min(1).max(100),
   username: z.string().trim().min(3).max(30),
   email: z.string().trim().email().max(254),
-  phone: z.string().trim().max(20).optional(),
+  phone: bangladeshPhone.optional(),
   password: z.string().min(10).max(128),
 }).strict();
 
@@ -18,10 +24,28 @@ export const loginBody = z.object({
 export const profileBody = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   username: z.string().trim().min(3).max(30).optional(),
-  email: z.string().trim().email().max(254).optional(),
-  phone: z.string().trim().max(20).optional(),
   preferences: z.object({ theme: z.enum(['light', 'dark']) }).strict().optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, 'At least one profile field is required.');
+
+export const contactChangeBody = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('email'), value: z.string().trim().email().max(254) }).strict(),
+  z.object({ type: z.literal('phone'), value: bangladeshPhone }).strict(),
+]);
+
+export const contactVerifyBody = z.object({
+  type: z.enum(['email', 'phone']),
+  code: z.string().regex(/^\d{6}$/),
+}).strict();
+
+export const passwordResetRequestBody = z.object({
+  email: z.string().trim().email().max(254),
+}).strict();
+
+export const passwordResetCompleteBody = z.object({
+  email: z.string().trim().email().max(254),
+  code: z.string().regex(/^\d{6}$/),
+  password: z.string().min(10).max(128),
+}).strict();
 
 export const orderBody = z.object({
   items: z.array(z.object({
@@ -40,6 +64,9 @@ export const orderBody = z.object({
 export const reviewBody = z.object({
   rating: z.number().int().min(1).max(5),
   comment: z.string().trim().min(1).max(1000),
+  photos: z.array(z.string().url().max(2048).refine((value) => {
+    try { return new URL(value).protocol === 'https:'; } catch { return false; }
+  }, 'Review photos must use HTTPS.')).max(4).optional(),
 }).strict();
 
 const flashSale = z.object({
@@ -68,6 +95,7 @@ const productFields = z.object({
   slug: z.string().trim().min(1).max(180).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
   description: z.string().trim().max(5000).optional(),
   category: z.string().trim().min(1).max(80),
+  attributes: z.record(z.string(), z.union([z.string().max(300), z.number(), z.boolean()])).optional(),
   price: z.number().int().positive(),
   originalPrice: z.number().int().nonnegative().nullable().optional(),
   compareAtPrice: z.number().int().nonnegative().nullable().optional(),
@@ -92,6 +120,29 @@ export const createProductBody = productFields.superRefine((value, context) => {
 
 export const updateProductBody = productFields.partial()
   .refine((value) => Object.keys(value).length > 0, 'At least one product field is required.');
+
+const categoryField = z.object({
+  key: z.string().trim().toLowerCase().regex(/^[a-z][a-z0-9_]*$/).max(60),
+  label: z.string().trim().min(1).max(80),
+  type: z.enum(['text', 'number', 'select']),
+  options: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
+  required: z.boolean().optional(),
+}).strict();
+
+export const categorySchemaBody = z.object({
+  category: z.string().trim().min(1).max(80),
+  fields: z.array(categoryField).max(30),
+}).strict().superRefine(({ fields }, context) => {
+  const keys = fields.map((field) => field.key);
+  if (new Set(keys).size !== keys.length) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['fields'], message: 'Category schema field keys must be unique.' });
+  }
+  fields.forEach((field, index) => {
+    if (field.type === 'select' && !field.options?.length) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ['fields', index, 'options'], message: 'Select fields need at least one option.' });
+    }
+  });
+});
 
 const carouselSlideBody = z.object({
   id: z.string().trim().min(1).max(80).regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/),
@@ -128,7 +179,7 @@ const carouselSlideBody = z.object({
 });
 
 export const carouselConfigBody = z.object({
-  slides: z.array(carouselSlideBody).min(1).max(8),
+  slides: z.array(carouselSlideBody).min(1).max(3),
 }).strict().superRefine(({ slides }, context) => {
   if (!slides.some((slide) => slide.active !== false)) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['slides'], message: 'Keep at least one carousel slide active.' });

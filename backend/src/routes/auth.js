@@ -1,13 +1,36 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import multer from 'multer';
 import User from '../models/User.js';
+import UserVerification from '../models/UserVerification.js';
 import WalletTransaction from '../models/WalletTransaction.js';
 import { requireAuth } from '../middleware/auth.js';
-import { validateBody, registerBody, loginBody, profileBody } from '../middleware/validate.js';
-import { sendWelcomeEmail } from '../services/email.js';
+import {
+  validateBody, registerBody, loginBody, profileBody, contactChangeBody,
+  contactVerifyBody, passwordResetRequestBody, passwordResetCompleteBody,
+} from '../middleware/validate.js';
+import { sendVerificationCode, sendWelcomeEmail } from '../services/email.js';
+import { sendVerificationSms } from '../services/sms.js';
+import {
+  bangladeshPhoneLookupValues, consumeUserVerification, createUserVerification,
+  normalizeBangladeshPhone,
+} from '../services/userVerification.js';
+import { uploadUserAvatar } from '../services/cloudinary.js';
 
 const router = Router();
+const avatarUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, callback) => {
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/avif'].includes(file.mimetype)) {
+      const error = new Error('Choose a JPEG, PNG, WebP or AVIF profile photo.');
+      error.status = 400;
+      return callback(error);
+    }
+    return callback(null, true);
+  },
+});
 
 function issueToken(user) {
   return jwt.sign({ sub: user.id }, process.env.JWT_SECRET, { algorithm: 'HS256', expiresIn: '12h' });
@@ -21,7 +44,9 @@ router.post('/register', validateBody(registerBody), async (req, res, next) => {
     }
     if (password.length < 10 || password.length > 128) return res.status(400).json({ error: 'Password must be 10–128 characters.' });
     const passwordHash = await bcrypt.hash(password, 12);
-    const user = await User.create({ name, username, email, phone, passwordHash });
+    const user = await User.create({
+      name, username, email, phone: phone ? normalizeBangladeshPhone(phone) : undefined, passwordHash,
+    });
     try {
       await sendWelcomeEmail(user.email, user.name);
     } catch (emailError) {
@@ -58,10 +83,9 @@ router.get('/me', requireAuth, async (req, res, next) => {
 
 router.patch('/me', requireAuth, validateBody(profileBody), async (req, res, next) => {
   try {
-    const allowed = ['name', 'username', 'email', 'phone', 'preferences'];
+    const allowed = ['name', 'username', 'preferences'];
     const updates = Object.fromEntries(Object.entries(req.body).filter(([key]) => allowed.includes(key)));
     if (Object.keys(updates).length !== Object.keys(req.body).length) return res.status(400).json({ error: 'One or more profile fields cannot be changed.' });
-    if (updates.email) updates.email = updates.email.toLowerCase().trim();
     if (updates.username) updates.username = updates.username.toLowerCase().trim();
     const user = await User.findByIdAndUpdate(req.auth.sub, updates, { new: true, runValidators: true, strict: 'throw' });
     if (!user) return res.status(404).json({ error: 'Account not found.' });
@@ -71,8 +95,187 @@ router.patch('/me', requireAuth, validateBody(profileBody), async (req, res, nex
   }
 });
 
+router.post('/me/avatar', requireAuth, avatarUpload.single('avatar'), async (req, res, next) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: 'Choose a profile photo to upload.' });
+    const uploaded = await uploadUserAvatar(req.file.buffer);
+    const user = await User.findByIdAndUpdate(
+      req.auth.sub,
+      { avatarUrl: uploaded.url },
+      { new: true, runValidators: true, strict: 'throw' },
+    );
+    if (!user) return res.status(404).json({ error: 'Account not found.' });
+    return res.json({ user: publicUser(user) });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/me/contacts/request', requireAuth, validateBody(contactChangeBody), async (req, res, next) => {
+  try {
+    const user = await User.findById(req.auth.sub);
+    if (!user) return res.status(404).json({ error: 'Account not found.' });
+
+    const type = req.body.type;
+    const target = type === 'email'
+      ? req.body.value.toLowerCase().trim()
+      : normalizeBangladeshPhone(req.body.value);
+    if (!target) return res.status(400).json({ error: 'Enter a valid Bangladesh mobile number, such as 01XXXXXXXXX.' });
+
+    const currentTarget = type === 'email'
+      ? user.email.toLowerCase()
+      : normalizeBangladeshPhone(user.phone);
+    const isCurrentContact = target === currentTarget;
+    const isVerified = type === 'email' ? user.emailVerified : user.phoneVerified;
+    if (isCurrentContact && isVerified) return res.status(409).json({ error: 'This contact detail is already verified.' });
+
+    if (!isCurrentContact) {
+      const conflict = type === 'email'
+        ? await User.exists({ email: target, _id: { $ne: user._id } })
+        : await User.exists({ phone: { $in: bangladeshPhoneLookupValues(target) }, _id: { $ne: user._id } });
+      if (conflict) return res.status(409).json({ error: `That ${type} is already linked to another account.` });
+    }
+
+    const purpose = `${type}-${isCurrentContact ? 'verify' : 'change'}`;
+    const { code, verificationId } = await createUserVerification({
+      userId: user._id,
+      purpose,
+      target,
+      invalidatePurposes: [`${type}-verify`, `${type}-change`],
+    });
+    try {
+      if (type === 'email') await sendVerificationCode(target, code, purpose);
+      else await sendVerificationSms(target, code);
+    } catch (deliveryError) {
+      await UserVerification.deleteOne({ _id: verificationId });
+      throw deliveryError;
+    }
+
+    return res.json({
+      message: `A verification code was sent to your ${type === 'email' ? 'email address' : 'mobile number'}.`,
+      maskedTarget: type === 'email' ? maskEmail(target) : maskPhone(target),
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/me/contacts/verify', requireAuth, validateBody(contactVerifyBody), async (req, res, next) => {
+  try {
+    const user = await User.findById(req.auth.sub);
+    if (!user) return res.status(404).json({ error: 'Account not found.' });
+    const type = req.body.type;
+    const verification = await UserVerification.findOne({
+      user: user._id,
+      purpose: { $in: [`${type}-verify`, `${type}-change`] },
+      expiresAt: { $gt: new Date() },
+    }).select('target purpose');
+    if (!verification) return res.status(400).json({ error: 'No active verification request. Request a new code and try again.' });
+
+    const purpose = verification.purpose;
+    await consumeUserVerification({
+      userId: user._id,
+      purpose,
+      target: verification.target,
+      code: req.body.code,
+    });
+
+    if (type === 'email') {
+      const conflict = await User.exists({ email: verification.target, _id: { $ne: user._id } });
+      if (conflict) return res.status(409).json({ error: 'That email is already linked to another account.' });
+      user.email = verification.target;
+      user.emailVerified = true;
+    } else {
+      const conflict = await User.exists({
+        phone: { $in: bangladeshPhoneLookupValues(verification.target) },
+        _id: { $ne: user._id },
+      });
+      if (conflict) return res.status(409).json({ error: 'That mobile number is already linked to another account.' });
+      user.phone = verification.target;
+      user.phoneVerified = true;
+    }
+    await user.save();
+    return res.json({ user: publicUser(user), message: `${type === 'email' ? 'Email address' : 'Mobile number'} verified and updated.` });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/password-reset/request', validateBody(passwordResetRequestBody), async (req, res, next) => {
+  try {
+    const email = req.body.email.toLowerCase().trim();
+    const user = await User.findOne({ email }).select('_id').lean();
+    const resetMessage = 'If an account exists for that email, follow the reset instructions sent to its inbox.';
+    if (!user) return res.status(202).json({ message: resetMessage });
+
+    let challenge;
+    try {
+      challenge = await createUserVerification({
+        userId: user._id,
+        purpose: 'password-reset',
+        target: email,
+      });
+    } catch (verificationError) {
+      if (verificationError.status === 429) {
+        return res.status(202).json({ message: resetMessage });
+      }
+      throw verificationError;
+    }
+    const { code, verificationId } = challenge;
+    try {
+      await sendVerificationCode(email, code, 'password-reset');
+    } catch (deliveryError) {
+      await UserVerification.deleteOne({ _id: verificationId });
+      console.error('Password reset email delivery failed:', deliveryError);
+    }
+    return res.status(202).json({ message: resetMessage });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/password-reset/complete', validateBody(passwordResetCompleteBody), async (req, res, next) => {
+  try {
+    const email = req.body.email.toLowerCase().trim();
+    const user = await User.findOne({ email }).select('+passwordHash');
+    if (!user) return res.status(400).json({ error: 'The reset code is invalid or expired.' });
+    await consumeUserVerification({
+      userId: user._id,
+      purpose: 'password-reset',
+      target: email,
+      code: req.body.code,
+    });
+    user.passwordHash = await bcrypt.hash(req.body.password, 12);
+    await user.save();
+    await UserVerification.deleteMany({ user: user._id });
+    return res.json({ message: 'Your password has been reset. Sign in with your new password.' });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 function publicUser(user) {
-  return { id: user.id, name: user.name, username: user.username, email: user.email, phone: user.phone, walletBalance: user.walletBalance, preferences: user.preferences };
+  return {
+    id: user.id,
+    name: user.name,
+    username: user.username,
+    email: user.email,
+    emailVerified: user.emailVerified,
+    phone: user.phone,
+    phoneVerified: user.phoneVerified,
+    avatarUrl: user.avatarUrl,
+    walletBalance: user.walletBalance,
+    preferences: user.preferences,
+  };
+}
+
+function maskEmail(email) {
+  const [name, domain] = email.split('@');
+  return `${name.slice(0, 1)}${'*'.repeat(Math.max(2, name.length - 1))}@${domain}`;
+}
+
+function maskPhone(phone) {
+  return `${phone.slice(0, 5)}${'*'.repeat(Math.max(0, phone.length - 9))}${phone.slice(-4)}`;
 }
 
 export default router;

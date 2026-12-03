@@ -128,7 +128,7 @@ function normalizePricing(input, existing, isCreate) {
 
 export function normalizeProductForWrite(input, existing = {}, isCreate = false) {
   const updates = {};
-  const fields = ['name', 'slug', 'description', 'category', 'price', 'stock', 'visible', 'flashSale'];
+  const fields = ['name', 'slug', 'description', 'category', 'attributes', 'price', 'stock', 'visible', 'flashSale'];
   fields.forEach((key) => {
     if (has(input, key)) updates[key] = input[key];
   });

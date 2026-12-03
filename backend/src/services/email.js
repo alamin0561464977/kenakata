@@ -4,7 +4,9 @@ let transporter;
 
 function getTransporter() {
   if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) {
-    throw new Error('SMTP_HOST, SMTP_USER and SMTP_PASS must be configured to send email.');
+    const error = new Error('SMTP_HOST, SMTP_USER and SMTP_PASS must be configured to send email.');
+    error.status = 503;
+    throw error;
   }
   if (!transporter) {
     transporter = nodemailer.createTransport({
@@ -32,6 +34,17 @@ export async function sendWelcomeEmail(email, name) {
     to: email,
     subject: 'Welcome to BazarMax',
     text: `Hello ${name}, welcome to BazarMax. We’re glad you’re here. Sign in to explore thoughtful finds from local makers across Bangladesh.`,
+  });
+}
+
+export async function sendVerificationCode(email, code, purpose) {
+  const subject = purpose === 'password-reset' ? 'Reset your BazarMax password' : 'Verify your BazarMax account';
+  const action = purpose === 'password-reset' ? 'reset your password' : 'verify your contact details';
+  await getTransporter().sendMail({
+    from: process.env.EMAIL_FROM || 'BazarMax <no-reply@bazarmex.com>',
+    to: email,
+    subject,
+    text: `Your BazarMax verification code is ${code}. Enter it to ${action}. This code expires in 10 minutes. If you did not request this, you can ignore this email.`,
   });
 }
 

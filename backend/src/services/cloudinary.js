@@ -7,7 +7,7 @@ cloudinary.config({
   secure: true,
 });
 
-export function uploadProductImage(buffer) {
+function uploadOptimizedImage(buffer, folder) {
   if (!process.env.CLOUDINARY_CLOUD_NAME || !process.env.CLOUDINARY_API_KEY || !process.env.CLOUDINARY_API_SECRET) {
     const error = new Error('Configure CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET before uploading product images.');
     error.status = 503;
@@ -15,7 +15,7 @@ export function uploadProductImage(buffer) {
   }
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream({
-      folder: 'kenakata/products',
+      folder,
       resource_type: 'image',
       format: 'webp',
       transformation: [{ quality: 'auto', fetch_format: 'webp' }],
@@ -26,4 +26,12 @@ export function uploadProductImage(buffer) {
     });
     stream.end(buffer);
   });
+}
+
+export function uploadProductImage(buffer) {
+  return uploadOptimizedImage(buffer, 'kenakata/products');
+}
+
+export function uploadUserAvatar(buffer) {
+  return uploadOptimizedImage(buffer, 'kenakata/avatars');
 }

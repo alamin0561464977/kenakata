@@ -1,19 +1,49 @@
 import { Router } from 'express';
+import multer from 'multer';
 import Product from '../models/Product.js';
 import ProductReview from '../models/ProductReview.js';
 import Order from '../models/Order.js';
 import ProductInterest from '../models/ProductInterest.js';
+import CategorySchema from '../models/CategorySchema.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validateBody, reviewBody } from '../middleware/validate.js';
+import { uploadProductImage } from '../services/cloudinary.js';
+import { canonicalCategoryName, categoryQueryValues } from '../services/categoryNames.js';
 
 const router = Router();
+const reviewUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 4 },
+  fileFilter: (_req, file, callback) => {
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/avif'].includes(file.mimetype)) {
+      const error = new Error('Only JPEG, PNG, WebP or AVIF review photos are allowed.');
+      error.status = 400;
+      return callback(error);
+    }
+    return callback(null, true);
+  },
+});
+
+router.post('/:slug/review-media', requireAuth, reviewUpload.array('images', 4), async (req, res, next) => {
+  try {
+    const product = await Product.findOne({ slug: req.params.slug, visible: true }).select('_id').lean();
+    if (!product) return res.status(404).json({ error: 'Product not found.' });
+    if (!req.files?.length) return res.status(400).json({ error: 'Choose at least one review photo.' });
+    const uploads = await Promise.all(req.files.map((file) => uploadProductImage(file.buffer)));
+    return res.status(201).json({ images: uploads.map(({ url }) => url) });
+  } catch (error) {
+    return next(error);
+  }
+});
 
 router.get('/', async (req, res, next) => {
   try {
     const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
     const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 24));
     const filter = { visible: true };
-    if (typeof req.query.category === 'string' && req.query.category.trim()) filter.category = req.query.category.trim();
+    if (typeof req.query.category === 'string' && req.query.category.trim()) {
+      filter.category = { $in: categoryQueryValues(req.query.category) };
+    }
     if (typeof req.query.q === 'string' && req.query.q.trim()) filter.$text = { $search: req.query.q.trim() };
     const [items, total] = await Promise.all([
       Product.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
@@ -29,6 +59,16 @@ router.get('/', async (req, res, next) => {
       return { ...item, rating: summary?.average || 0, reviewCount: summary?.count || 0 };
     });
     return res.json({ items: results, page, limit, total, pages: Math.ceil(total / limit) });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get('/categories', async (_req, res, next) => {
+  try {
+    const categories = await Product.distinct('category', { visible: true });
+    const normalized = [...new Set(categories.map(canonicalCategoryName))];
+    return res.json({ categories: normalized.sort((left, right) => left.localeCompare(right)) });
   } catch (error) {
     return next(error);
   }
@@ -50,7 +90,7 @@ router.get('/:slug/reviews', async (req, res, next) => {
     if (!product) return res.status(404).json({ error: 'Product not found.' });
     const [reviews, summary] = await Promise.all([
       ProductReview.find({ product: product._id, approved: true })
-        .select('rating comment verifiedPurchase createdAt')
+        .select('rating comment photos verifiedPurchase createdAt')
         .populate('user', 'name')
         .sort({ createdAt: -1 })
         .limit(50)
@@ -85,7 +125,7 @@ router.post('/:slug/interest', async (req, res, next) => {
 
 router.post('/:slug/reviews', requireAuth, validateBody(reviewBody), async (req, res, next) => {
   try {
-    const { rating, comment } = req.body;
+    const { rating, comment, photos = [] } = req.body;
     if (!Number.isInteger(rating) || rating < 1 || rating > 5 || typeof comment !== 'string' || !comment.trim() || comment.length > 1000) {
       return res.status(400).json({ error: 'Provide a rating from 1–5 and a review up to 1,000 characters.' });
     }
@@ -101,6 +141,7 @@ router.post('/:slug/reviews', requireAuth, validateBody(reviewBody), async (req,
       user: req.auth.sub,
       rating,
       comment: comment.trim(),
+      photos,
       verifiedPurchase,
     });
     return res.status(201).json({ review: { id: review.id, rating: review.rating, comment: review.comment, verifiedPurchase: review.verifiedPurchase, approved: false } });

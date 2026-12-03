@@ -29,6 +29,18 @@ test('create normalization derives image arrays, ordered media, and discounts fr
   assert.equal(product.discountPercent, 20);
 });
 
+test('category attributes are written on create and omitted from unrelated partial updates', () => {
+  const attributes = { size: 'M', color: 'Forest green' };
+  const created = normalizeProductForWrite({ name: 'Top', category: 'Fashion', attributes }, {}, true);
+  assert.deepEqual(created.attributes, attributes);
+
+  const updated = normalizeProductForWrite({ price: 900 }, {
+    category: 'Fashion',
+    attributes,
+  });
+  assert.equal(updated.attributes, undefined);
+});
+
 test('pricing normalization derives a percentage from original price and reconciles compare-at fields', () => {
   const product = normalizeProductForWrite({
     price: 750,

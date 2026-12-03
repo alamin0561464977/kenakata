@@ -4,9 +4,8 @@ A Bangladesh-focused commerce foundation with a React storefront, Express API,
 and MongoDB persistence. The storefront supports catalog search, persistent
 cart/wishlist/comparison and theme preferences, customer registration and
 login, cash-on-delivery checkout, order tracking, wallet activity, reviews,
-and a protected admin studio. When the API is unavailable the storefront uses
-the bundled sample catalog; account, order, wallet, and admin data are never
-replaced with fabricated live values.
+and a protected admin studio. If the API is unavailable, the storefront shows
+an explicit loading or error state rather than substituting sample products.
 
 ## Run locally
 
@@ -40,10 +39,25 @@ All server-side uploads pass through Cloudinary transformations
 each payment provider's signed callback/verification adapter before enabling
 live bKash, Nagad or Rocket payments; the checkout currently supports cash on
 delivery and the server never marks a payment paid based on a client response.
-The admin studio provides catalog CRUD, stock/price/visibility controls,
-time-bounded flash sales, sales analytics, order status and verified delivery
-OTP workflows. Product detail views are aggregated for product-interest
-analytics.
+The storefront uses URL-backed product detail pages with image-gallery zoom,
+category-specific specifications, related-product recommendations, and
+moderated text/photo reviews. The home page includes a three-slide promotional
+carousel managed in the admin studio, rated and discounted product highlights,
+the complete catalog, and order-history-based category recommendations for
+signed-in customers. Delivery charges are currently zero and are not added to
+order totals. The admin studio provides catalog CRUD, category specification
+schema management, stock/price/visibility controls, time-bounded flash sales,
+sales analytics, order status and verified delivery OTP workflows. Product
+detail views are aggregated for product-interest analytics.
+
+The `/account` dashboard supports profile and avatar updates, contact changes
+verified through one-time codes, and email-verified password resets. Configure
+SMTP settings to send email verification and reset codes. Phone verification
+requires Twilio credentials (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and
+`TWILIO_PHONE_NUMBER`); contact changes are not applied if message delivery
+fails. Verification codes expire after ten minutes, have a resend cooldown,
+and are limited to five attempts. Customers can review the delivery, returns,
+privacy, and terms information from the global footer.
 
 Delivery cashback is issued once, only after an authorized OTP verification,
 inside a MongoDB transaction. The configured tiers are order totals of ৳100–৳500

@@ -1,12 +1,34 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { carouselConfigBody, createProductBody, orderBody, registerBody, updateProductBody } from '../src/middleware/validate.js';
+import {
+  carouselConfigBody, categorySchemaBody, contactChangeBody, contactVerifyBody,
+  createProductBody, orderBody, passwordResetCompleteBody, profileBody, registerBody,
+  reviewBody, updateProductBody,
+} from '../src/middleware/validate.js';
 
 test('registration validation rejects unknown fields and weak passwords', () => {
   const valid = { name: 'Sadia Rahman', username: 'sadia', email: 'sadia@example.com', password: 'a-strong-password' };
   assert.equal(registerBody.safeParse(valid).success, true);
+  assert.equal(registerBody.safeParse({ ...valid, phone: '+880 1712 345678' }).success, true);
+  assert.equal(registerBody.safeParse({ ...valid, phone: 'not-a-number' }).success, false);
   assert.equal(registerBody.safeParse({ ...valid, isAdmin: true }).success, false);
   assert.equal(registerBody.safeParse({ ...valid, password: 'short' }).success, false);
+});
+
+test('account contact and password changes require well-formed verification inputs', () => {
+  assert.equal(contactChangeBody.safeParse({ type: 'email', value: 'new@example.com' }).success, true);
+  assert.equal(contactChangeBody.safeParse({ type: 'phone', value: '01700000000' }).success, true);
+  assert.equal(contactChangeBody.safeParse({ type: 'phone', value: 'not-a-number' }).success, false);
+  assert.equal(contactVerifyBody.safeParse({ type: 'email', code: '123456' }).success, true);
+  assert.equal(contactVerifyBody.safeParse({ type: 'email', code: '12345' }).success, false);
+  assert.equal(passwordResetCompleteBody.safeParse({
+    email: 'new@example.com', code: '123456', password: 'a-strong-password',
+  }).success, true);
+  assert.equal(passwordResetCompleteBody.safeParse({
+    email: 'new@example.com', code: '123456', password: 'short',
+  }).success, false);
+  assert.equal(profileBody.safeParse({ name: 'Sadia' }).success, true);
+  assert.equal(profileBody.safeParse({ email: 'new@example.com' }).success, false);
 });
 
 test('order validation requires bounded quantities and a complete address', () => {
@@ -55,6 +77,30 @@ test('product validation accepts ordered media, video links, and optional discou
   assert.equal(updateProductBody.safeParse({ videoUrl: null, originalPrice: null, discountPercent: 0 }).success, true);
 });
 
+test('category specifications and review photos have bounded, typed inputs', () => {
+  const schema = {
+    category: 'Fashion',
+    fields: [
+      { key: 'size', label: 'Size', type: 'select', options: ['S', 'M', 'L'], required: true },
+      { key: 'color', label: 'Color', type: 'text' },
+    ],
+  };
+  assert.equal(categorySchemaBody.safeParse(schema).success, true);
+  assert.equal(categorySchemaBody.safeParse({ ...schema, fields: [schema.fields[0], schema.fields[0]] }).success, false);
+  assert.equal(categorySchemaBody.safeParse({ ...schema, fields: [{ key: 'size', label: 'Size', type: 'select' }] }).success, false);
+  assert.equal(createProductBody.safeParse({
+    name: 'Cotton shirt',
+    slug: 'cotton-shirt',
+    category: 'Fashion',
+    price: 800,
+    stock: 5,
+    images: ['https://res.cloudinary.com/demo/image/upload/v1/shirt.webp'],
+    attributes: { size: 'M', color: 'Blue' },
+  }).success, true);
+  assert.equal(reviewBody.safeParse({ rating: 5, comment: 'Lovely', photos: ['https://cdn.example.com/review.webp'] }).success, true);
+  assert.equal(reviewBody.safeParse({ rating: 5, comment: 'Lovely', photos: ['http://cdn.example.com/review.webp'] }).success, false);
+});
+
 test('carousel configuration validates active slides, safe links, and editable overlay fields', () => {
   const slide = {
     id: 'bangladesh-local',
@@ -74,4 +120,6 @@ test('carousel configuration validates active slides, safe links, and editable o
   assert.equal(carouselConfigBody.safeParse({ slides: [{ ...slide, active: false }] }).success, false);
   assert.equal(carouselConfigBody.safeParse({ slides: [{ ...slide, actionType: 'link', actionValue: 'javascript:alert(1)' }] }).success, false);
   assert.equal(carouselConfigBody.safeParse({ slides: [slide, slide] }).success, false);
+  assert.equal(carouselConfigBody.safeParse({ slides: [slide, { ...slide, id: 'slide-2' }, { ...slide, id: 'slide-3' }] }).success, true);
+  assert.equal(carouselConfigBody.safeParse({ slides: [slide, { ...slide, id: 'slide-2' }, { ...slide, id: 'slide-3' }, { ...slide, id: 'slide-4' }] }).success, false);
 });

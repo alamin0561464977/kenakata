@@ -49,6 +49,7 @@ const productSchema = new mongoose.Schema({
   slug: { type: String, required: true, trim: true, lowercase: true, unique: true },
   description: { type: String, trim: true, maxlength: 5000, default: '' },
   category: { type: String, required: true, trim: true, maxlength: 80 },
+  attributes: { type: mongoose.Schema.Types.Mixed, default: {} },
   price: { type: Number, required: true, min: 1 },
   originalPrice: { type: Number, min: 0 },
   compareAtPrice: { type: Number, min: 0 },

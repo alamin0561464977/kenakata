@@ -2,6 +2,7 @@ import { Router } from 'express';
 import mongoose from 'mongoose';
 import multer from 'multer';
 import Product from '../models/Product.js';
+import CategorySchema from '../models/CategorySchema.js';
 import Order from '../models/Order.js';
 import ProductReview from '../models/ProductReview.js';
 import ProductInterest from '../models/ProductInterest.js';
@@ -10,7 +11,7 @@ import { requireAdmin } from '../middleware/auth.js';
 import { uploadProductImage } from '../services/cloudinary.js';
 import { normalizeProductForWrite } from '../services/productNormalization.js';
 import { DEFAULT_CAROUSEL_SLIDES, normalizeCarouselSlides } from '../services/carouselConfig.js';
-import { validateBody, createProductBody, updateProductBody, carouselConfigBody, reviewModerationBody, adminOrderBody } from '../middleware/validate.js';
+import { validateBody, createProductBody, updateProductBody, categorySchemaBody, carouselConfigBody, reviewModerationBody, adminOrderBody } from '../middleware/validate.js';
 
 const router = Router();
 const upload = multer({
@@ -27,6 +28,20 @@ const upload = multer({
 });
 
 router.use(requireAdmin);
+
+async function productAttributesError(category, attributes = {}) {
+  const schema = await CategorySchema.findOne({ category }).lean();
+  if (!schema) return null;
+  for (const field of schema.fields) {
+    const value = attributes[field.key];
+    if (field.required && (value == null || value === '')) return `${field.label} is required for ${category}.`;
+    if (value == null || value === '') continue;
+    if (field.type === 'number' && (typeof value !== 'number' || !Number.isFinite(value))) return `${field.label} must be a number.`;
+    if (field.type === 'text' && typeof value !== 'string') return `${field.label} must be text.`;
+    if (field.type === 'select' && !field.options.includes(String(value))) return `Choose a valid ${field.label}.`;
+  }
+  return null;
+}
 
 router.get('/analytics', async (_req, res, next) => {
   try {
@@ -86,6 +101,38 @@ router.get('/products', async (_req, res, next) => {
   }
 });
 
+router.get('/category-schemas', async (_req, res, next) => {
+  try {
+    const schemas = await CategorySchema.find({}).sort({ category: 1 }).lean();
+    return res.json({ schemas });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.put('/category-schemas', validateBody(categorySchemaBody), async (req, res, next) => {
+  try {
+    const schema = await CategorySchema.findOneAndUpdate(
+      { category: req.body.category },
+      { $set: { fields: req.body.fields } },
+      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true, strict: 'throw' },
+    );
+    return res.json({ schema });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.delete('/category-schemas/:category', async (req, res, next) => {
+  try {
+    const schema = await CategorySchema.findOneAndDelete({ category: req.params.category });
+    if (!schema) return res.status(404).json({ error: 'Category schema not found.' });
+    return res.json({ deleted: true });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 router.get('/orders', async (_req, res, next) => {
   try {
     const orders = await Order.find({}).sort({ createdAt: -1 }).limit(200).lean();
@@ -123,6 +170,8 @@ router.put('/carousel', validateBody(carouselConfigBody), async (req, res, next)
 
 router.post('/products', validateBody(createProductBody), async (req, res, next) => {
   try {
+    const attributesError = await productAttributesError(req.body.category, req.body.attributes);
+    if (attributesError) return res.status(400).json({ error: attributesError });
     const product = await Product.create(normalizeProductForWrite(req.body, {}, true));
     return res.status(201).json({ product });
   } catch (error) {
@@ -134,6 +183,11 @@ router.patch('/products/:id', validateBody(updateProductBody), async (req, res, 
   try {
     const existing = await Product.findById(req.params.id).lean();
     if (!existing) return res.status(404).json({ error: 'Product not found.' });
+    const attributesError = await productAttributesError(
+      req.body.category || existing.category,
+      req.body.attributes || existing.attributes,
+    );
+    if (attributesError) return res.status(400).json({ error: attributesError });
     const product = await Product.findByIdAndUpdate(
       req.params.id,
       normalizeProductForWrite(req.body, existing),
