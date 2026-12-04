@@ -274,7 +274,7 @@ function App() {
       : activeNav === 'admin-carousel' ? '/admin/carousel'
         : activeNav === 'admin' ? '/admin'
           : activeNav === 'account' ? '/account'
-            : activeNav === 'policy' ? `/policies/${policyPage}` : '/'}`;
+            : activeNav === 'policy' ? policyPage === 'privacy' ? '/privacy-policy' : `/policies/${policyPage}` : '/'}`;
   }, [selectedProduct, activeNav, policyPage]);
 
   useEffect(() => {
@@ -298,6 +298,13 @@ function App() {
         setSelectedProduct(null);
         setPolicyPage('');
         setActiveNav('account');
+        return;
+      }
+      if (pathname === '/privacy-policy') {
+        setProductRouteLoading(false);
+        setSelectedProduct(null);
+        setPolicyPage('privacy');
+        setActiveNav('policy');
         return;
       }
       const policyMatch = pathname.match(/^\/policies\/(returns|shipping|privacy|terms|customer-service)$/);
@@ -399,7 +406,9 @@ function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const navigatePolicy = (page) => {
-    window.history.pushState({}, '', `/policies/${page}`);
+    const path = page === 'privacy' ? '/privacy-policy' : `/policies/${page}`;
+    window.history.pushState({}, '', path);
+    if (page === 'privacy') window.dispatchEvent(new PopStateEvent('popstate'));
     setSelectedProduct(null);
     setPolicyPage(page);
     setActiveNav('policy');

@@ -29,6 +29,9 @@ an explicit loading or error state rather than substituting sample products.
 
 - `frontend/src/`: React/Vite storefront, responsive CSS, Framer Motion, Recharts and
   Zustand persistence.
+- Public privacy policy: `/privacy-policy` (use
+  `https://www.bazarmex.com/privacy-policy` as the Facebook/Meta App Review
+  privacy policy URL after deploying to the production domain).
 - `backend/src/models/`: strict Mongoose schemas with references for users, products,
   orders, product interest and wallet transactions.
 - `backend/src/routes/`: product/catalog, customer auth/profile, order and admin

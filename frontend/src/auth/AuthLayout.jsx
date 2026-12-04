@@ -25,6 +25,7 @@ export function AuthLayout({ children }) {
         </button>
         {children}
         <p className="auth-privacy-note"><ShieldCheck size={14} /> আপনার অ্যাকাউন্টের তথ্য নিরাপদে সংরক্ষিত হয়।</p>
+        <a className="auth-privacy-link" href="/privacy-policy">গোপনীয়তা নীতি</a>
         <span className="auth-mobile-brand"><Leaf size={14} /> BazarMax</span>
       </div>
     </section>

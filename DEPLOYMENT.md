@@ -131,6 +131,10 @@ Netlify ব্যবহার করলে একই root directory, build comma
 6. Deploy করুন।
 7. Vercel project settings থেকে `example.com` ও `www.example.com` domain যোগ করুন।
 
+Facebook/Meta App Review-এ production privacy-policy URL ব্যবহার করুন:
+`https://www.bazarmex.com/privacy-policy`। এই পাতায় account/data deletion
+অনুরোধের নির্দেশনাও রয়েছে।
+
 ## ৪. VPS-এ Docker deployment
 
 Frontend ও Backend একই origin থেকে সার্ভ করতে Ubuntu VPS ব্যবহার করা যাবে।

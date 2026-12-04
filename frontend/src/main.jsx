@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import LoginPage from './auth/LoginPage.jsx';
 import SignupPage from './auth/SignupPage.jsx';
+import PrivacyPolicyPage from './PrivacyPolicyPage.jsx';
 import { useStore } from './store';
 import './styles.css';
 
@@ -18,6 +19,7 @@ function RootApp() {
   }, []);
 
   useEffect(() => {
+    document.documentElement.lang = ['/login', '/signup', '/privacy-policy', '/policies/privacy'].includes(routePath) ? 'bn' : 'en';
     if (routePath === '/login') document.title = 'সাইন ইন | BazarMax';
     else if (routePath === '/signup') document.title = 'অ্যাকাউন্ট তৈরি | BazarMax';
   }, [routePath]);
@@ -40,6 +42,7 @@ function RootApp() {
 
   if (routePath === '/login') return <LoginPage onAuthenticated={onAuthenticated} />;
   if (routePath === '/signup') return <SignupPage onAuthenticated={onAuthenticated} />;
+  if (routePath === '/privacy-policy' || routePath === '/policies/privacy') return <PrivacyPolicyPage />;
   return <App />;
 }
 
