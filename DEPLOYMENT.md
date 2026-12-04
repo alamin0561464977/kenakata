@@ -109,6 +109,11 @@ Health check path হিসেবে `/api/health` ব্যবহার কর�
 7. Deploy করার পর custom domain হিসেবে `example.com` যোগ করুন।
 8. `www.example.com` alias হিসেবে যোগ করে apex domain-এ redirect করুন।
 
+`/login` ও `/signup`-এর মতো client-side route সরাসরি খুললেও যেন `404` না আসে,
+সে জন্য `frontend/public/_redirects` এবং `frontend/vercel.json`-এ SPA fallback
+রয়েছে। Cloudflare Pages-এ কোনো custom 404 page যোগ করলে `/index.html`-এ fallback
+নিশ্চিত করুন।
+
 Netlify ব্যবহার করলে একই root directory, build command এবং `dist` output directory ব্যবহার করুন। Environment variables section-এ `VITE_API_BASE_URL` সেট করুন।
 
 ### Vercel-এ Frontend deploy

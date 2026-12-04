@@ -9,6 +9,7 @@ import './styles.css';
 function RootApp() {
   const [pathname, setPathname] = useState(window.location.pathname);
   const setSession = useStore((state) => state.setSession);
+  const routePath = pathname.replace(/\/+$/, '') || '/';
 
   useEffect(() => {
     const syncPath = () => setPathname(window.location.pathname);
@@ -17,9 +18,9 @@ function RootApp() {
   }, []);
 
   useEffect(() => {
-    if (pathname === '/login') document.title = 'সাইন ইন | BazarMax';
-    else if (pathname === '/signup') document.title = 'অ্যাকাউন্ট তৈরি | BazarMax';
-  }, [pathname]);
+    if (routePath === '/login') document.title = 'সাইন ইন | BazarMax';
+    else if (routePath === '/signup') document.title = 'অ্যাকাউন্ট তৈরি | BazarMax';
+  }, [routePath]);
 
   const onAuthenticated = ({ token, user }) => {
     setSession(token, user);
@@ -37,8 +38,8 @@ function RootApp() {
     window.dispatchEvent(new PopStateEvent('popstate'));
   };
 
-  if (pathname === '/login') return <LoginPage onAuthenticated={onAuthenticated} />;
-  if (pathname === '/signup') return <SignupPage onAuthenticated={onAuthenticated} />;
+  if (routePath === '/login') return <LoginPage onAuthenticated={onAuthenticated} />;
+  if (routePath === '/signup') return <SignupPage onAuthenticated={onAuthenticated} />;
   return <App />;
 }
 
