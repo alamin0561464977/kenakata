@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { AuthError, AuthLayout, AuthSubmit, AuthTitle, PasswordInput, SocialSignIn } from './AuthLayout';
 import { hasValidationErrors, validateSignup } from './validation';
 import { signInWithSocialProvider, signUpWithPassword } from './firebase';
@@ -50,7 +51,7 @@ export default function SignupPage({ onAuthenticated }) {
     error={visibleErrors[field]} placeholder={placeholder}
     autoComplete="new-password" />;
 
-  return <AuthLayout>
+  return <AuthLayout page="signup">
     <AuthTitle eyebrow="BazarMax-এ যোগ দিন" title="নতুন অ্যাকাউন্ট তৈরি করুন"
       description="সহজে অর্ডার করুন, পছন্দের পণ্য সংরক্ষণ করুন এবং অর্ডারের আপডেট পান।" />
     <form className="auth-form" onSubmit={submit} noValidate>
@@ -78,6 +79,6 @@ export default function SignupPage({ onAuthenticated }) {
       <AuthSubmit busy={busy}>অ্যাকাউন্ট তৈরি করুন</AuthSubmit>
     </form>
     <SocialSignIn onSignIn={socialSignIn} busy={busy} />
-    <p className="auth-switch">আগে থেকেই অ্যাকাউন্ট আছে? <a href={`/login${window.location.search}`}>সাইন ইন করুন</a></p>
+    <p className="auth-switch">আগে থেকেই অ্যাকাউন্ট আছে? <Link to={`/login${window.location.search}`}>সাইন ইন করুন</Link></p>
   </AuthLayout>;
 }

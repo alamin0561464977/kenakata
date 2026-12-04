@@ -1,38 +1,103 @@
-import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { configureStore, createSlice } from '@reduxjs/toolkit';
 
-export const useStore = create(persist((set, get) => ({
-  theme: 'light',
-  cart: [],
-  wishlist: [],
-  comparison: [],
-  token: null,
-  user: null,
-  setSession: (token, user) => set({ token, user }),
-  clearSession: () => set({ token: null, user: null }),
-  toggleTheme: () => set((state) => ({ theme: state.theme === 'light' ? 'dark' : 'light' })),
-  addToCart: (product) => set((state) => {
-    const item = state.cart.find((entry) => entry.id === product.id);
-    return { cart: item
-      ? state.cart.map((entry) => entry.id === product.id ? { ...entry, quantity: entry.quantity + 1 } : entry)
-      : [...state.cart, { ...product, quantity: 1 }] };
-  }),
-  changeQuantity: (id, delta) => set((state) => ({
-    cart: state.cart.map((entry) => entry.id === id ? { ...entry, quantity: entry.quantity + delta } : entry)
-      .filter((entry) => entry.quantity > 0),
-  })),
-  toggleWishlist: (id) => set((state) => ({ wishlist: state.wishlist.includes(id)
-    ? state.wishlist.filter((item) => item !== id) : [...state.wishlist, id] })),
-  toggleCompare: (id) => set((state) => ({ comparison: state.comparison.includes(id)
-    ? state.comparison.filter((item) => item !== id) : [...state.comparison, id].slice(-3) })),
-  clearCart: () => set({ cart: [] }),
-  cartCount: () => get().cart.reduce((sum, item) => sum + item.quantity, 0),
-}), {
-  name: 'kenakata-preferences',
-  partialize: (state) => ({
-    theme: state.theme,
-    cart: state.cart,
-    wishlist: state.wishlist,
-    comparison: state.comparison,
-  }),
-}));
+const STORAGE_KEY = 'kenakata-preferences';
+
+function readPreferences() {
+  if (typeof window === 'undefined') return {};
+  try {
+    const saved = window.localStorage.getItem(STORAGE_KEY);
+    if (!saved) return {};
+    const state = JSON.parse(saved)?.state;
+    if (!state || typeof state !== 'object') return {};
+    return {
+      ...(state.theme === 'dark' ? { theme: 'dark' } : {}),
+      ...(Array.isArray(state.cart) ? { cart: state.cart } : {}),
+      ...(Array.isArray(state.wishlist) ? { wishlist: state.wishlist } : {}),
+      ...(Array.isArray(state.comparison) ? { comparison: state.comparison } : {}),
+    };
+  } catch (error) {
+    console.warn('Could not restore saved storefront preferences.', error);
+    return {};
+  }
+}
+
+const commerceSlice = createSlice({
+  name: 'commerce',
+  initialState: {
+    theme: 'light',
+    cart: [],
+    wishlist: [],
+    comparison: [],
+    token: null,
+    user: null,
+    ...readPreferences(),
+  },
+  reducers: {
+    setSession: (state, action) => {
+      state.token = action.payload.token;
+      state.user = action.payload.user;
+    },
+    clearSession: (state) => {
+      state.token = null;
+      state.user = null;
+    },
+    toggleTheme: (state) => {
+      state.theme = state.theme === 'light' ? 'dark' : 'light';
+    },
+    addToCart: (state, action) => {
+      const item = state.cart.find((entry) => entry.id === action.payload.id);
+      if (item) item.quantity += 1;
+      else state.cart.push({ ...action.payload, quantity: 1 });
+    },
+    changeQuantity: (state, action) => {
+      const { id, delta } = action.payload;
+      const item = state.cart.find((entry) => entry.id === id);
+      if (!item) return;
+      item.quantity += delta;
+      state.cart = state.cart.filter((entry) => entry.quantity > 0);
+    },
+    toggleWishlist: (state, action) => {
+      state.wishlist = state.wishlist.includes(action.payload)
+        ? state.wishlist.filter((id) => id !== action.payload)
+        : [...state.wishlist, action.payload];
+    },
+    toggleCompare: (state, action) => {
+      state.comparison = state.comparison.includes(action.payload)
+        ? state.comparison.filter((id) => id !== action.payload)
+        : [...state.comparison, action.payload].slice(-3);
+    },
+    clearCart: (state) => {
+      state.cart = [];
+    },
+  },
+});
+
+export const {
+  setSession,
+  clearSession,
+  toggleTheme,
+  addToCart,
+  changeQuantity,
+  toggleWishlist,
+  toggleCompare,
+  clearCart,
+} = commerceSlice.actions;
+
+export const commerceReducer = commerceSlice.reducer;
+
+export const store = configureStore({
+  reducer: { commerce: commerceReducer },
+});
+
+store.subscribe(() => {
+  if (typeof window === 'undefined') return;
+  const { theme, cart, wishlist, comparison } = store.getState().commerce;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      state: { theme, cart, wishlist, comparison },
+      version: 0,
+    }));
+  } catch (error) {
+    console.warn('Could not persist storefront preferences.', error);
+  }
+});

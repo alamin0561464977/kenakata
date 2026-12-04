@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   carouselSlidesFromApi,
+  apiClient,
+  apiRequest,
   normalizeApiBaseUrl,
   PRODUCT_BATCH_SIZE,
   productDiscountPercent,
@@ -9,6 +11,54 @@ import {
   productMediaFrom,
   productPageFromApi,
 } from './api.js';
+
+test('API requests use Axios and preserve JSON auth headers', async () => {
+  const originalAdapter = apiClient.defaults.adapter;
+  let requestConfig;
+  apiClient.defaults.adapter = async (config) => {
+    requestConfig = config;
+    return { data: { ok: true }, status: 200, statusText: 'OK', headers: {}, config };
+  };
+
+  try {
+    const body = JSON.stringify({ idToken: 'firebase-token' });
+    const result = await apiRequest('/auth/firebase', {
+      method: 'POST',
+      body,
+      token: 'backend-token',
+      adminKey: 'admin-key',
+    });
+
+    assert.deepEqual(result, { ok: true });
+    assert.equal(requestConfig.url, '/auth/firebase');
+    assert.equal(requestConfig.method, 'post');
+    assert.equal(requestConfig.data, body);
+    assert.equal(requestConfig.headers.get('Content-Type'), 'application/json');
+    assert.equal(requestConfig.headers.get('Authorization'), 'Bearer backend-token');
+    assert.equal(requestConfig.headers.get('x-admin-key'), 'admin-key');
+  } finally {
+    apiClient.defaults.adapter = originalAdapter;
+  }
+});
+
+test('API requests expose backend error messages and response status', async () => {
+  const originalAdapter = apiClient.defaults.adapter;
+  apiClient.defaults.adapter = async (config) => {
+    throw Object.assign(new Error('Request failed'), {
+      response: { status: 503, data: { error: 'Service unavailable' }, config },
+    });
+  };
+
+  try {
+    await assert.rejects(apiRequest('/auth/me'), (error) => {
+      assert.equal(error.message, 'Service unavailable');
+      assert.equal(error.response.status, 503);
+      return true;
+    });
+  } finally {
+    apiClient.defaults.adapter = originalAdapter;
+  }
+});
 
 test('API base URLs always include the backend /api prefix', () => {
   assert.equal(normalizeApiBaseUrl(undefined), '/api');

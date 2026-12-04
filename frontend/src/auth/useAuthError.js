@@ -10,8 +10,8 @@ const errorMessages = {
   'auth/weak-password': 'আরও শক্তিশালী পাসওয়ার্ড ব্যবহার করুন।',
   'auth/user-disabled': 'এই অ্যাকাউন্টটি সাময়িকভাবে বন্ধ আছে। সহায়তার জন্য যোগাযোগ করুন।',
   'auth/popup-blocked': 'ব্রাউজার পপ-আপ আটকে দিয়েছে। পপ-আপ চালু করে আবার চেষ্টা করুন।',
-  'auth/popup-closed-by-user': 'সাইন-ইন উইন্ডো বন্ধ হয়েছে। আবার চেষ্টা করুন।',
-  'auth/cancelled-popup-request': 'আরেকটি সাইন-ইন উইন্ডো খোলা আছে। সেটি সম্পন্ন করে আবার চেষ্টা করুন।',
+  'auth/popup-closed-by-user': '',
+  'auth/cancelled-popup-request': '',
   'auth/account-exists-with-different-credential': 'এই ইমেইল অন্য একটি সাইন-ইন পদ্ধতির সঙ্গে যুক্ত।',
   'auth/operation-not-allowed': 'এই সাইন-ইন পদ্ধতিটি এখন চালু নেই। সহায়তার জন্য যোগাযোগ করুন।',
   'auth/unauthorized-domain': 'এই ওয়েবসাইটের ডোমেইন Firebase-এ অনুমোদিত নয়।',
@@ -21,10 +21,11 @@ const errorMessages = {
 
 export function authErrorMessage(error) {
   const code = error?.code;
-  if (errorMessages[code]) return errorMessages[code];
+  if (Object.prototype.hasOwnProperty.call(errorMessages, code)) return errorMessages[code];
 
-  const message = String(error?.message || '').toLowerCase();
-  if (message.includes('fetch failed') || message.includes('failed to fetch') || message.includes('networkerror')) {
+  const message = String(error?.response?.data?.error || error?.message || '').toLowerCase();
+  if (code === 'ERR_NETWORK' || code === 'ECONNABORTED' || message.includes('fetch failed')
+    || message.includes('failed to fetch') || message.includes('networkerror') || message === 'network error') {
     return 'সার্ভারের সঙ্গে সংযোগ করা যাচ্ছে না। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।';
   }
   if (message.includes('already linked') || message.includes('already exists') || message.includes('duplicate')) {

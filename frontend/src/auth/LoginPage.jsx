@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { AuthError, AuthLayout, AuthSubmit, AuthTitle, PasswordInput, SocialSignIn } from './AuthLayout';
 import { hasValidationErrors, validateLogin } from './validation';
 import { requestPasswordReset, signInWithPassword, signInWithSocialProvider } from './firebase';
@@ -58,7 +59,7 @@ export default function LoginPage({ onAuthenticated }) {
   };
   const passwordValue = { text: values.password, visible };
 
-  return <AuthLayout>
+  return <AuthLayout page="login">
     <AuthTitle eyebrow="আপনার BazarMax অ্যাকাউন্ট" title="আবার স্বাগতম"
       description="আপনার অর্ডার ও পছন্দের পণ্য দেখতে সাইন ইন করুন।" />
     <form className="auth-form" onSubmit={submit} noValidate>
@@ -82,6 +83,6 @@ export default function LoginPage({ onAuthenticated }) {
     </form>
     <button className="auth-forgot-link" type="button" onClick={sendPasswordReset} disabled={busy}>পাসওয়ার্ড ভুলে গেছেন?</button>
     <SocialSignIn onSignIn={socialSignIn} busy={busy} />
-    <p className="auth-switch">নতুন এসেছেন? <a href={`/signup${window.location.search}`}>অ্যাকাউন্ট তৈরি করুন</a></p>
+    <p className="auth-switch">নতুন এসেছেন? <Link to={`/signup${window.location.search}`}>অ্যাকাউন্ট তৈরি করুন</Link></p>
   </AuthLayout>;
 }

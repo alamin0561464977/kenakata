@@ -1,22 +1,30 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Provider, useDispatch } from 'react-redux';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from './App.jsx';
 import LoginPage from './auth/LoginPage.jsx';
 import SignupPage from './auth/SignupPage.jsx';
 import PrivacyPolicyPage from './PrivacyPolicyPage.jsx';
-import { useStore } from './store';
+import { setSession, store } from './store';
 import './styles.css';
 
-function RootApp() {
-  const [pathname, setPathname] = useState(window.location.pathname);
-  const setSession = useStore((state) => state.setSession);
-  const routePath = pathname.replace(/\/+$/, '') || '/';
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 30_000,
+      retry: 1,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
 
-  useEffect(() => {
-    const syncPath = () => setPathname(window.location.pathname);
-    window.addEventListener('popstate', syncPath);
-    return () => window.removeEventListener('popstate', syncPath);
-  }, []);
+function RootApp() {
+  const dispatch = useDispatch();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const routePath = location.pathname.replace(/\/+$/, '') || '/';
 
   useEffect(() => {
     document.documentElement.lang = ['/login', '/signup', '/privacy-policy', '/policies/privacy'].includes(routePath) ? 'bn' : 'en';
@@ -25,8 +33,8 @@ function RootApp() {
   }, [routePath]);
 
   const onAuthenticated = ({ token, user }) => {
-    setSession(token, user);
-    const requestedPath = new URLSearchParams(window.location.search).get('redirect');
+    dispatch(setSession({ token, user }));
+    const requestedPath = new URLSearchParams(location.search).get('redirect');
     let returnTo = '/';
     if (requestedPath?.startsWith('/')) {
       const target = new URL(requestedPath, window.location.origin);
@@ -36,18 +44,26 @@ function RootApp() {
         returnTo = `${target.pathname}${target.search}${target.hash}`;
       }
     }
-    window.history.replaceState({}, '', returnTo);
-    window.dispatchEvent(new PopStateEvent('popstate'));
+    navigate(returnTo, { replace: true });
   };
 
-  if (routePath === '/login') return <LoginPage onAuthenticated={onAuthenticated} />;
-  if (routePath === '/signup') return <SignupPage onAuthenticated={onAuthenticated} />;
-  if (routePath === '/privacy-policy' || routePath === '/policies/privacy') return <PrivacyPolicyPage />;
-  return <App />;
+  return <Routes>
+    <Route path="/login" element={<LoginPage onAuthenticated={onAuthenticated} />} />
+    <Route path="/signup" element={<SignupPage onAuthenticated={onAuthenticated} />} />
+    <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+    <Route path="/policies/privacy" element={<Navigate to="/privacy-policy" replace />} />
+    <Route path="*" element={<App />} />
+  </Routes>;
 }
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <RootApp />
+    <Provider store={store}>
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter>
+          <RootApp />
+        </BrowserRouter>
+      </QueryClientProvider>
+    </Provider>
   </React.StrictMode>,
 );

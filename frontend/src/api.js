@@ -1,3 +1,5 @@
+import axios from 'axios';
+
 export function normalizeApiBaseUrl(value) {
   const base = (typeof value === 'string' ? value.trim() : '').replace(/\/+$/, '');
   if (!base || base === '/api') return '/api';
@@ -6,6 +8,12 @@ export function normalizeApiBaseUrl(value) {
 
 const API_ROOT = normalizeApiBaseUrl(import.meta.env?.VITE_API_BASE_URL);
 export const PRODUCT_BATCH_SIZE = 30;
+
+export const apiClient = axios.create({
+  baseURL: API_ROOT,
+  timeout: 15_000,
+  headers: { Accept: 'application/json' },
+});
 
 export const DEFAULT_CAROUSEL_SLIDES = [
   {
@@ -96,15 +104,31 @@ export function productPageFromApi(payload, requestedPage = 1) {
 }
 
 export async function apiRequest(path, { token, adminKey, ...options } = {}) {
-  const headers = new Headers(options.headers || {});
-  if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
-  if (token) headers.set('Authorization', `Bearer ${token}`);
-  if (adminKey) headers.set('x-admin-key', adminKey);
+  const { body, method = 'GET', ...requestOptions } = options;
+  const headers = { ...requestOptions.headers };
+  if (body && !(body instanceof FormData)) headers['Content-Type'] = 'application/json';
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (adminKey) headers['x-admin-key'] = adminKey;
 
-  const response = await fetch(`${API_ROOT}${path}`, { ...options, headers });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error || `Request failed (${response.status}).`);
-  return body;
+  try {
+    const response = await apiClient.request({
+      url: path,
+      method,
+      data: body,
+      headers,
+      ...requestOptions,
+    });
+    return response.data;
+  } catch (error) {
+    const message = error.response?.data?.error || (error.response
+      ? `Request failed (${error.response.status}).`
+      : error.message || 'Network request failed.');
+    throw Object.assign(new Error(message), {
+      code: error.code,
+      response: error.response,
+      cause: error,
+    });
+  }
 }
 
 export function productMediaFrom(product = {}) {

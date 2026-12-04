@@ -1,5 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { useQuery } from '@tanstack/react-query';
+import { useDispatch, useSelector } from 'react-redux';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowRight, ArrowUpRight, BadgeCheck, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Cpu,
   ChevronUp, CircleHelp, Heart, ImagePlus, KeyRound, LayoutDashboard, Leaf, LockKeyhole, Mail, MapPin, Menu, Minus, Moon, Package, Pencil, Phone, Plus, Search,
@@ -8,7 +11,16 @@ import {
 } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import { formatPrice, salesData } from './data';
-import { useStore } from './store';
+import {
+  addToCart as addToCartAction,
+  changeQuantity as changeQuantityAction,
+  clearCart as clearCartAction,
+  clearSession as clearSessionAction,
+  setSession as setSessionAction,
+  toggleCompare as toggleCompareAction,
+  toggleTheme as toggleThemeAction,
+  toggleWishlist as toggleWishlistAction,
+} from './store';
 import {
   apiRequest,
   carouselSlidesFromApi,
@@ -22,6 +34,7 @@ import {
 import { authErrorMessage } from './auth/useAuthError';
 import {
   exchangeFirebaseSession,
+  getFirebaseAuth,
   isFirebaseConfigured,
   signOutFirebase,
   subscribeToFirebaseUser,
@@ -66,10 +79,22 @@ async function uploadAdminImage(file, adminKey) {
 }
 
 function App() {
-  const { theme, toggleTheme, cart, cartCount, addToCart, changeQuantity, wishlist, toggleWishlist, comparison, toggleCompare, token, user, setSession, clearSession, clearCart } = useStore();
+  const dispatch = useDispatch();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { theme, cart, wishlist, comparison, token, user } = useSelector((state) => state.commerce);
+  const backendTokenRef = useRef(token);
+  backendTokenRef.current = token;
+  const setSession = useCallback((nextToken, nextUser) => dispatch(setSessionAction({ token: nextToken, user: nextUser })), [dispatch]);
+  const clearSession = useCallback(() => dispatch(clearSessionAction()), [dispatch]);
+  const clearCart = useCallback(() => dispatch(clearCartAction()), [dispatch]);
+  const toggleTheme = useCallback(() => dispatch(toggleThemeAction()), [dispatch]);
+  const addToCart = useCallback((product) => dispatch(addToCartAction(product)), [dispatch]);
+  const changeQuantity = useCallback((id, delta) => dispatch(changeQuantityAction({ id, delta })), [dispatch]);
+  const toggleWishlist = useCallback((id) => dispatch(toggleWishlistAction(id)), [dispatch]);
+  const toggleCompare = useCallback((id) => dispatch(toggleCompareAction(id)), [dispatch]);
+  const cartCount = () => cart.reduce((sum, item) => sum + item.quantity, 0);
   const [liveProducts, setLiveProducts] = useState(null);
-  const [catalogLoading, setCatalogLoading] = useState(true);
-  const [catalogError, setCatalogError] = useState('');
   const [catalogRetry, setCatalogRetry] = useState(0);
   const [searchError, setSearchError] = useState('');
   const [searchRetry, setSearchRetry] = useState(0);
@@ -105,6 +130,16 @@ function App() {
   const [policyPage, setPolicyPage] = useState('');
   const activeCatalogQuery = useRef('');
 
+  const catalogQuery = useQuery({
+    queryKey: ['products', 'catalog', BATCH_SIZE, catalogRetry],
+    queryFn: async ({ signal }) => productPageFromApi(await apiRequest(
+      `/products?page=1&limit=${BATCH_SIZE}`,
+      { signal },
+    ), 1),
+  });
+  const catalogLoading = catalogQuery.isLoading;
+  const catalogError = catalogQuery.error?.message || '';
+
   const catalog = liveProducts ?? [];
   const availableCategories = useMemo(() => {
     const allCategories = [...new Set([...serverCategories, ...catalog.map((product) => product.category).filter(Boolean)]
@@ -118,27 +153,12 @@ function App() {
   activeCatalogQuery.current = `${search.trim()}\u0000${category === 'All Products' ? '' : category}`;
 
   useEffect(() => {
-    let active = true;
-    setCatalogLoading(true);
-    setCatalogError('');
-    apiRequest(`/products?page=1&limit=${BATCH_SIZE}`)
-      .then((result) => {
-        if (active) {
-          const page = productPageFromApi(result, 1);
-          setLiveProducts(page.items.map(productFromApi));
-          setCatalogPageInfo(page);
-          setCatalogError('');
-        }
-      })
-      .catch((error) => {
-        if (active) {
-          setCatalogError(error.message);
-          notify(error.message);
-        }
-      })
-      .finally(() => { if (active) setCatalogLoading(false); });
-    return () => { active = false; };
-  }, [catalogRetry]);
+    if (catalogQuery.data) {
+      setLiveProducts(catalogQuery.data.items.map(productFromApi));
+      setCatalogPageInfo(catalogQuery.data);
+    }
+    if (catalogQuery.error) notify(catalogQuery.error.message);
+  }, [catalogQuery.data, catalogQuery.error]);
 
   useEffect(() => {
     let active = true;
@@ -198,7 +218,6 @@ function App() {
           const page = productPageFromApi(result, 1);
           setServerSearchProducts(page.items.map(productFromApi));
           setSearchPageInfo(page);
-          setCatalogError('');
           setSearchError('');
         })
         .catch((error) => {
@@ -229,7 +248,32 @@ function App() {
     let active = true;
     apiRequest('/auth/me', { token })
       .then(({ user: currentUser }) => { if (active) setSession(token, currentUser); })
-      .catch((error) => { if (active) { clearSession(); notify(error.message); } });
+      .catch(async (error) => {
+        if (!active) return;
+        if (error.response?.status === 401 && isFirebaseConfigured()) {
+          let firebaseUser = null;
+          try {
+            firebaseUser = getFirebaseAuth().currentUser;
+          } catch (refreshError) {
+            if (active) notify(authErrorMessage(refreshError));
+          }
+          if (firebaseUser) {
+            try {
+              const session = await exchangeFirebaseSession(firebaseUser, true);
+              if (active) {
+                setSession(session.token, session.user);
+                return;
+              }
+            } catch (refreshError) {
+              if (active) notify(authErrorMessage(refreshError));
+            }
+          }
+        }
+        if (active) {
+          clearSession();
+          if (error.response?.status !== 401) notify(error.message);
+        }
+      });
     return () => { active = false; };
   }, [token]);
 
@@ -238,6 +282,7 @@ function App() {
     let active = true;
     const unsubscribe = subscribeToFirebaseUser((firebaseUser) => {
       if (!firebaseUser) return;
+      if (backendTokenRef.current) return;
       exchangeFirebaseSession(firebaseUser)
         .then((session) => { if (active) setSession(session.token, session.user); })
         .catch((error) => { if (active) notify(authErrorMessage(error)); });
@@ -280,7 +325,7 @@ function App() {
   useEffect(() => {
     let active = true;
     const syncProductRoute = async () => {
-      const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
+      const pathname = location.pathname.replace(/\/+$/, '') || '/';
       if (pathname === '/admin/carousel') {
         setProductRouteLoading(false);
         setSelectedProduct(null);
@@ -315,7 +360,7 @@ function App() {
         setActiveNav('policy');
         return;
       }
-      const slug = window.location.pathname.match(/^\/products\/([^/]+)\/?$/)?.[1];
+      const slug = pathname.match(/^\/products\/([^/]+)$/)?.[1];
       if (!slug) {
         setProductRouteLoading(false);
         setSelectedProduct(null);
@@ -351,12 +396,8 @@ function App() {
       }
     };
     syncProductRoute();
-    window.addEventListener('popstate', syncProductRoute);
-    return () => {
-      active = false;
-      window.removeEventListener('popstate', syncProductRoute);
-    };
-  }, [activeNav, catalog, catalogLoading, selectedProduct]);
+    return () => { active = false; };
+  }, [activeNav, catalog, catalogLoading, location.pathname, selectedProduct]);
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -382,16 +423,15 @@ function App() {
 
   const notify = (message) => setToast(message);
   const navigateToAuth = (page) => {
-    const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-    window.history.pushState({}, '', `/${page}?redirect=${encodeURIComponent(returnTo)}`);
-    window.dispatchEvent(new PopStateEvent('popstate'));
+    const returnTo = `${location.pathname}${location.search}${location.hash}`;
+    navigate(`/${page}?redirect=${encodeURIComponent(returnTo)}`);
   };
   const openProduct = (product) => {
-    window.history.pushState({}, '', `/products/${product.slug}`);
+    navigate(`/products/${product.slug}`);
     setSelectedProduct(product);
   };
   const closeProduct = () => {
-    window.history.replaceState({}, '', '/');
+    navigate('/', { replace: true });
     setSelectedProduct(null);
   };
   const openAccount = () => {
@@ -399,7 +439,7 @@ function App() {
       navigateToAuth('login');
       return;
     }
-    if (window.location.pathname !== '/account') window.history.pushState({}, '', '/account');
+    if (location.pathname !== '/account') navigate('/account');
     setSelectedProduct(null);
     setPolicyPage('');
     setActiveNav('account');
@@ -407,8 +447,7 @@ function App() {
   };
   const navigatePolicy = (page) => {
     const path = page === 'privacy' ? '/privacy-policy' : `/policies/${page}`;
-    window.history.pushState({}, '', path);
-    if (page === 'privacy') window.dispatchEvent(new PopStateEvent('popstate'));
+    navigate(path);
     setSelectedProduct(null);
     setPolicyPage(page);
     setActiveNav('policy');
@@ -419,10 +458,10 @@ function App() {
     notify(`${product.name} added to your bag`);
   };
   const selectNav = (id) => {
-    const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
+    const pathname = location.pathname.replace(/\/+$/, '') || '/';
     const nextPath = id === 'admin' ? '/admin' : id === 'account' ? '/account' : '/';
     if (id === 'admin' || id === 'account' || pathname === '/admin' || pathname === '/admin/carousel' || pathname === '/account' || pathname.startsWith('/products/') || pathname.startsWith('/policies/')) {
-      if (pathname !== nextPath) window.history.pushState({}, '', nextPath);
+      if (pathname !== nextPath) navigate(nextPath);
     }
     if (id !== 'shop' || pathname.startsWith('/products/')) setSelectedProduct(null);
     setPolicyPage('');
@@ -432,16 +471,16 @@ function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const openCarouselManager = () => {
-    if (window.location.pathname !== '/admin/carousel') window.history.pushState({}, '', '/admin/carousel');
+    if (location.pathname !== '/admin/carousel') navigate('/admin/carousel');
     setSelectedProduct(null);
     setActiveNav('admin-carousel');
     setMobileNavOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const leaveAdminRoute = () => {
-    const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
-    if (pathname === '/admin' || pathname === '/admin/carousel' || pathname === '/account' || pathname.startsWith('/policies/') || pathname.startsWith('/products/')) {
-      window.history.pushState({}, '', '/');
+    const pathname = location.pathname.replace(/\/+$/, '') || '/';
+    if (pathname === '/admin' || pathname === '/admin/carousel' || pathname === '/account' || pathname === '/privacy-policy' || pathname.startsWith('/policies/') || pathname.startsWith('/products/')) {
+      navigate('/');
       setSelectedProduct(null);
     }
   };
@@ -672,7 +711,7 @@ function App() {
             try { await signOutFirebase(); } catch (error) { notify(authErrorMessage(error)); }
             clearSession();
             setActiveNav('shop');
-            window.history.replaceState({}, '', '/');
+            navigate('/', { replace: true });
           }}
           onNotify={notify} />}
         {activeNav === 'policy' && <PolicyPage page={policyPage} onBack={() => selectNav('shop')} onNavigatePolicy={navigatePolicy} />}
@@ -695,12 +734,12 @@ function App() {
           onNotify={notify}
           onUploadImage={(file) => uploadAdminImage(file, authorizedAdminKey)}
           onBackToStore={() => {
-            window.history.pushState({}, '', '/');
+            navigate('/');
             setActiveNav('shop');
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
           onBackToAdmin={() => {
-            window.history.pushState({}, '', '/admin');
+            navigate('/admin');
             setActiveNav('admin');
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
