@@ -22,24 +22,30 @@ export default function SignupPage({ onAuthenticated }) {
     setTouched({ name: true, email: true, password: true, confirmPassword: true });
     if (hasValidationErrors(validation)) return;
     setBusy(true);
+    let session;
     try {
-      onAuthenticated(await signUpWithPassword(values.name.trim(), values.email.trim(), values.password));
+      session = await signUpWithPassword(values.name.trim(), values.email.trim(), values.password);
     } catch (reason) {
       handleError(reason);
+      return;
     } finally {
       setBusy(false);
     }
+    onAuthenticated(session);
   };
   const socialSignIn = async (provider) => {
     clearError();
     setBusy(true);
+    let session;
     try {
-      onAuthenticated(await signInWithSocialProvider(provider));
+      session = await signInWithSocialProvider(provider);
     } catch (reason) {
       handleError(reason);
+      return;
     } finally {
       setBusy(false);
     }
+    onAuthenticated(session);
   };
 
   const passwordInput = (field, label, placeholder) => <PasswordInput

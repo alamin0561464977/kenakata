@@ -6,10 +6,13 @@ function firebaseAdminAuth() {
   if (existingApp) return getAuth(existingApp);
 
   const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-  const credential = serviceAccountJson
-    ? cert(parseServiceAccount(serviceAccountJson))
-    : applicationDefault();
-  return getAuth(initializeApp({ credential }));
+  const serviceAccount = serviceAccountJson ? parseServiceAccount(serviceAccountJson) : null;
+  const projectId = resolveFirebaseProjectId(serviceAccount, process.env);
+  const credential = serviceAccount ? cert(serviceAccount) : applicationDefault();
+  return getAuth(initializeApp({
+    credential,
+    ...(projectId ? { projectId } : {}),
+  }));
 }
 
 function parseServiceAccount(value) {
@@ -18,6 +21,19 @@ function parseServiceAccount(value) {
   } catch {
     throw new Error('FIREBASE_SERVICE_ACCOUNT_JSON must contain valid JSON.');
   }
+}
+
+function resolveFirebaseProjectId(serviceAccount, environment) {
+  return serviceAccount?.project_id
+    || environment.FIREBASE_PROJECT_ID
+    || environment.GOOGLE_CLOUD_PROJECT
+    || environment.GCLOUD_PROJECT
+    || '';
+}
+
+export function firebaseProjectId(serviceAccountJson, environment = process.env) {
+  const serviceAccount = serviceAccountJson ? parseServiceAccount(serviceAccountJson) : null;
+  return resolveFirebaseProjectId(serviceAccount, environment);
 }
 
 export async function verifyFirebaseIdToken(idToken) {

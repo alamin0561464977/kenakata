@@ -37,7 +37,6 @@ import {
   getFirebaseAuth,
   isFirebaseConfigured,
   signOutFirebase,
-  subscribeToFirebaseUser,
 } from './auth/firebase';
 
 const BATCH_SIZE = PRODUCT_BATCH_SIZE;
@@ -276,22 +275,6 @@ function App() {
       });
     return () => { active = false; };
   }, [token]);
-
-  useEffect(() => {
-    if (!isFirebaseConfigured()) return undefined;
-    let active = true;
-    const unsubscribe = subscribeToFirebaseUser((firebaseUser) => {
-      if (!firebaseUser) return;
-      if (backendTokenRef.current) return;
-      exchangeFirebaseSession(firebaseUser)
-        .then((session) => { if (active) setSession(session.token, session.user); })
-        .catch((error) => { if (active) notify(authErrorMessage(error)); });
-    });
-    return () => {
-      active = false;
-      unsubscribe();
-    };
-  }, [setSession]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');

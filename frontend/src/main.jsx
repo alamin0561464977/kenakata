@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from './App.jsx';
 import LoginPage from './auth/LoginPage.jsx';
 import SignupPage from './auth/SignupPage.jsx';
+import { AuthProvider, useAuth } from './auth/AuthContext.jsx';
 import PrivacyPolicyPage from './PrivacyPolicyPage.jsx';
 import { setSession, store } from './store';
 import './styles.css';
@@ -24,6 +25,7 @@ function RootApp() {
   const dispatch = useDispatch();
   const location = useLocation();
   const navigate = useNavigate();
+  const { error: authError, clearError } = useAuth();
   const routePath = location.pathname.replace(/\/+$/, '') || '/';
 
   useEffect(() => {
@@ -47,13 +49,20 @@ function RootApp() {
     navigate(returnTo, { replace: true });
   };
 
-  return <Routes>
-    <Route path="/login" element={<LoginPage onAuthenticated={onAuthenticated} />} />
-    <Route path="/signup" element={<SignupPage onAuthenticated={onAuthenticated} />} />
-    <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
-    <Route path="/policies/privacy" element={<Navigate to="/privacy-policy" replace />} />
-    <Route path="*" element={<App />} />
-  </Routes>;
+  const isAuthRoute = routePath === '/login' || routePath === '/signup';
+  return <>
+    {authError && !isAuthRoute && <div className="toast auth-session-error" role="alert">
+      {authError}
+      <button type="button" onClick={clearError} aria-label="Dismiss authentication error">×</button>
+    </div>}
+    <Routes>
+      <Route path="/login" element={<LoginPage onAuthenticated={onAuthenticated} />} />
+      <Route path="/signup" element={<SignupPage onAuthenticated={onAuthenticated} />} />
+      <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+      <Route path="/policies/privacy" element={<Navigate to="/privacy-policy" replace />} />
+      <Route path="*" element={<App />} />
+    </Routes>
+  </>;
 }
 
 createRoot(document.getElementById('root')).render(
@@ -61,7 +70,9 @@ createRoot(document.getElementById('root')).render(
     <Provider store={store}>
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
-          <RootApp />
+          <AuthProvider>
+            <RootApp />
+          </AuthProvider>
         </BrowserRouter>
       </QueryClientProvider>
     </Provider>

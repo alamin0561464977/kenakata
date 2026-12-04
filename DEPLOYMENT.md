@@ -29,6 +29,8 @@ CLIENT_ORIGIN=https://www.bazarmex.com
 PUBLIC_SITE_URL=https://www.bazarmex.com
 JWT_SECRET=<৩২ বা তার বেশি characters-এর random string>
 ADMIN_API_KEY=<JWT_SECRET থেকে আলাদা ৩২ বা তার বেশি characters-এর string>
+FIREBASE_PROJECT_ID=<Firebase project ID>
+FIREBASE_SERVICE_ACCOUNT_JSON=<service-account JSON অথবা ADC configure করুন>
 CLOUDINARY_CLOUD_NAME=<cloudinary-cloud-name>
 CLOUDINARY_API_KEY=<cloudinary-api-key>
 CLOUDINARY_API_SECRET=<cloudinary-api-secret>
@@ -50,6 +52,11 @@ Frontend ও Backend আলাদা deployment হলে frontend-এর enviro
 ```env
 VITE_API_BASE_URL=https://api.bazarmex.com/api
 ```
+
+Firebase Auth-এর জন্য Firebase Console-এর একই project ID `FIREBASE_PROJECT_ID`-তে
+দিন। Backend host-এ Application Default Credentials configure করুন, অথবা secret
+manager-এ service account JSON রেখে `FIREBASE_SERVICE_ACCOUNT_JSON` হিসেবে inject
+করুন। Service account JSON-এ `project_id` থাকলে আলাদা project ID প্রয়োজন নেই।
 
 একই domain-এর Docker deployment হলে:
 

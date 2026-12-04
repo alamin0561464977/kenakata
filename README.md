@@ -18,7 +18,9 @@ an explicit loading or error state rather than substituting sample products.
    configuration values shown in that example, and enable Email/Password,
    Google, and Facebook providers in the Firebase console. The API also needs
    Firebase Admin credentials via Application Default Credentials or the
-   `FIREBASE_SERVICE_ACCOUNT_JSON` environment variable.
+   `FIREBASE_SERVICE_ACCOUNT_JSON` environment variable. Set
+   `FIREBASE_PROJECT_ID` when the deployment host does not expose a project ID
+   through ADC; a service account JSON's `project_id` is used automatically.
 3. Run `npm run install:all`, then `npm run dev`. The Vite storefront is at
    `http://localhost:5181`; the API listens on port 5202.
 4. `npm run build:backend` validates the API entrypoints and
@@ -83,6 +85,7 @@ inside a MongoDB transaction. The configured tiers are order totals of ৳100–
   network controls; the `x-admin-key` mechanism is a protected bootstrap, not
   a substitute for individual administrator identities and permissions.
 - Add a shared rate-limit store, payment/fulfillment integrations, operational
-  monitoring, and end-to-end tests before launch. The customer JWT is held for
-  the current browser session and is not persisted to local storage.
+  monitoring, and end-to-end tests before launch. Firebase Auth restores the
+  signed-in user through its auth-state listener; the API JWT remains memory-only
+  and is reissued when the page reloads.
 # BazarMax

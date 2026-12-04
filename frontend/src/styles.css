@@ -3244,6 +3244,16 @@ img {
   color: var(--amber);
 }
 
+.auth-session-error button {
+  border: 0;
+  padding: 0 0 0 8px;
+  background: transparent;
+  color: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;

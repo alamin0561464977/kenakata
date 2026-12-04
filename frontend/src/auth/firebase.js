@@ -21,6 +21,7 @@ const config = {
 };
 
 let authClient;
+const pendingSessionExchanges = new Map();
 
 export function isFirebaseConfigured() {
   return Object.values(config).every((value) => typeof value === 'string' && value.trim());
@@ -41,10 +42,21 @@ export function getFirebaseAuth() {
 
 export async function exchangeFirebaseSession(firebaseUser, forceRefresh = false) {
   const idToken = await firebaseUser.getIdToken(forceRefresh);
-  return apiRequest('/auth/firebase', {
-    method: 'POST',
-    body: JSON.stringify({ idToken }),
-  });
+  let request = pendingSessionExchanges.get(idToken);
+  if (!request) {
+    request = apiRequest('/auth/firebase', {
+      method: 'POST',
+      body: JSON.stringify({ idToken }),
+    });
+    pendingSessionExchanges.set(idToken, request);
+  }
+  try {
+    return await request;
+  } finally {
+    if (pendingSessionExchanges.get(idToken) === request) {
+      pendingSessionExchanges.delete(idToken);
+    }
+  }
 }
 
 export async function signInWithPassword(email, password) {
@@ -69,8 +81,8 @@ export async function requestPasswordReset(email) {
   return sendPasswordResetEmail(getFirebaseAuth(), email);
 }
 
-export function subscribeToFirebaseUser(callback) {
-  return onAuthStateChanged(getFirebaseAuth(), callback);
+export function subscribeToFirebaseUser(callback, onError) {
+  return onAuthStateChanged(getFirebaseAuth(), callback, onError);
 }
 
 export function signOutFirebase() {
