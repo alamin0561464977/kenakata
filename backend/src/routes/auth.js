@@ -93,10 +93,17 @@ router.post('/firebase', validateBody(firebaseAuthBody), async (req, res, next) 
         passwordHash,
       });
     } else {
-      user.firebaseUid = identity.uid;
-      user.emailVerified = Boolean(identity.email_verified);
-      if (!user.avatarUrl && identity.picture) user.avatarUrl = identity.picture;
-      await user.save();
+      const updates = {
+        firebaseUid: identity.uid,
+        emailVerified: Boolean(identity.email_verified),
+      };
+      if (!user.avatarUrl && identity.picture) updates.avatarUrl = identity.picture;
+      user = await User.findByIdAndUpdate(
+        user._id,
+        { $set: updates },
+        { new: true, runValidators: true, strict: 'throw' },
+      ).select('+firebaseUid');
+      if (!user) return res.status(404).json({ error: 'Account not found.' });
     }
 
     return res.json({ token: issueToken(user), user: publicUser(user) });
