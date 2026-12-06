@@ -1,5 +1,4 @@
 import { Link } from 'react-router-dom';
-import { FaFacebookF } from 'react-icons/fa';
 import { FiArrowLeft, FiArrowRight, FiEye, FiEyeOff, FiShield, FiTruck } from 'react-icons/fi';
 import { FcGoogle } from 'react-icons/fc';
 import { PiLeaf } from 'react-icons/pi';
@@ -47,9 +46,6 @@ export function SocialSignIn({ onSignIn, busy }) {
     <span className="auth-divider"><i /> অথবা <i /></span>
     <button type="button" onClick={() => onSignIn('google')} disabled={busy} className="auth-social-button">
       <FcGoogle size={18} /> Google দিয়ে চালিয়ে যান
-    </button>
-    <button type="button" onClick={() => onSignIn('facebook')} disabled={busy} className="auth-social-button">
-      <FaFacebookF size={16} color="#1877f2" /> Facebook দিয়ে চালিয়ে যান
     </button>
   </div>;
 }

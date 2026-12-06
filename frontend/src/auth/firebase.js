@@ -1,6 +1,5 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import {
-  FacebookAuthProvider,
   GoogleAuthProvider,
   getAuth,
   onAuthStateChanged,
@@ -8,6 +7,7 @@ import {
   signInWithPopup,
   signOut,
   createUserWithEmailAndPassword,
+  sendEmailVerification,
   sendPasswordResetEmail,
   updateProfile,
 } from 'firebase/auth';
@@ -61,18 +61,29 @@ export async function exchangeFirebaseSession(firebaseUser, forceRefresh = false
 
 export async function signInWithPassword(email, password) {
   const credential = await signInWithEmailAndPassword(getFirebaseAuth(), email, password);
+  if (!credential.user.emailVerified) {
+    await signOut(getFirebaseAuth());
+    const error = new Error('auth/email-not-verified');
+    error.code = 'auth/email-not-verified';
+    throw error;
+  }
   return exchangeFirebaseSession(credential.user);
 }
 
 export async function signUpWithPassword(name, email, password) {
-  const credential = await createUserWithEmailAndPassword(getFirebaseAuth(), email, password);
-  await updateProfile(credential.user, { displayName: name });
-  return exchangeFirebaseSession(credential.user, true);
+  const auth = getFirebaseAuth();
+  const credential = await createUserWithEmailAndPassword(auth, email, password);
+  try {
+    await updateProfile(credential.user, { displayName: name });
+    await sendEmailVerification(credential.user);
+  } finally {
+    await signOut(auth);
+  }
 }
 
 export async function signInWithSocialProvider(providerName) {
-  const provider = providerName === 'google' ? new GoogleAuthProvider() : new FacebookAuthProvider();
-  if (providerName === 'facebook') provider.addScope('email');
+  if (providerName !== 'google') throw new Error('Unsupported sign-in provider.');
+  const provider = new GoogleAuthProvider();
   const credential = await signInWithPopup(getFirebaseAuth(), provider);
   return exchangeFirebaseSession(credential.user);
 }

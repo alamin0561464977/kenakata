@@ -26,7 +26,6 @@ test('API requests use Axios and preserve JSON auth headers', async () => {
       method: 'POST',
       body,
       token: 'backend-token',
-      adminKey: 'admin-key',
     });
 
     assert.deepEqual(result, { ok: true });
@@ -35,7 +34,7 @@ test('API requests use Axios and preserve JSON auth headers', async () => {
     assert.equal(requestConfig.data, body);
     assert.equal(requestConfig.headers.get('Content-Type'), 'application/json');
     assert.equal(requestConfig.headers.get('Authorization'), 'Bearer backend-token');
-    assert.equal(requestConfig.headers.get('x-admin-key'), 'admin-key');
+    assert.equal(requestConfig.headers.has('x-admin-key'), false);
   } finally {
     apiClient.defaults.adapter = originalAdapter;
   }

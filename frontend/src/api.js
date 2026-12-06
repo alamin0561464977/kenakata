@@ -103,12 +103,11 @@ export function productPageFromApi(payload, requestedPage = 1) {
   return { items: pageItems, page, pages, total };
 }
 
-export async function apiRequest(path, { token, adminKey, ...options } = {}) {
+export async function apiRequest(path, { token, ...options } = {}) {
   const { body, method = 'GET', ...requestOptions } = options;
   const headers = { ...requestOptions.headers };
   if (body && !(body instanceof FormData)) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
-  if (adminKey) headers['x-admin-key'] = adminKey;
 
   try {
     const response = await apiClient.request({

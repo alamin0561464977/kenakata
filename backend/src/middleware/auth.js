@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
-import crypto from 'node:crypto';
+import User from '../models/User.js';
+import { isAdminUser } from '../services/userRole.js';
 
 export function requireAuth(req, res, next) {
   const token = req.get('authorization')?.replace(/^Bearer\s+/i, '');
@@ -12,13 +13,14 @@ export function requireAuth(req, res, next) {
   }
 }
 
-export function requireAdmin(req, res, next) {
-  const configuredKey = process.env.ADMIN_API_KEY;
-  const providedKey = req.get('x-admin-key');
-  const configured = Buffer.from(configuredKey || '');
-  const provided = Buffer.from(providedKey || '');
-  if (!configuredKey || !providedKey || configured.length !== provided.length || !crypto.timingSafeEqual(configured, provided)) {
-    return res.status(403).json({ error: 'Admin authorization is required.' });
+export async function requireAdmin(req, res, next) {
+  try {
+    const user = await User.findById(req.auth.sub).select('email emailVerified role');
+    if (!isAdminUser(user)) {
+      return res.status(403).json({ error: 'Admin authorization is required.' });
+    }
+    return next();
+  } catch (error) {
+    return next(error);
   }
-  return next();
 }

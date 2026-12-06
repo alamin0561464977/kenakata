@@ -28,7 +28,7 @@ MONGODB_URI=mongodb+srv://USER:PASSWORD@HOST/kenakata-bd?retryWrites=true&w=majo
 CLIENT_ORIGIN=https://www.bazarmex.com
 PUBLIC_SITE_URL=https://www.bazarmex.com
 JWT_SECRET=<৩২ বা তার বেশি characters-এর random string>
-ADMIN_API_KEY=<JWT_SECRET থেকে আলাদা ৩২ বা তার বেশি characters-এর string>
+ADMIN_EMAIL=<Firebase-এ যাচাইকৃত একক administrator email>
 FIREBASE_PROJECT_ID=<Firebase project ID>
 FIREBASE_SERVICE_ACCOUNT_JSON=<service-account JSON অথবা ADC configure করুন>
 CLOUDINARY_CLOUD_NAME=<cloudinary-cloud-name>
@@ -138,9 +138,9 @@ Netlify ব্যবহার করলে একই root directory, build comma
 6. Deploy করুন।
 7. Vercel project settings থেকে `example.com` ও `www.example.com` domain যোগ করুন।
 
-Facebook/Meta App Review-এ production privacy-policy URL ব্যবহার করুন:
-`https://www.bazarmex.com/privacy-policy`। এই পাতায় account/data deletion
-অনুরোধের নির্দেশনাও রয়েছে।
+Firebase Console-এ Email/Password sign-in এবং email verification চালু রাখুন।
+`ADMIN_EMAIL`-এর Firebase account-এ email verification সম্পন্ন করতে হবে; সেই
+ঠিকানার verified session থেকেই Admin Dashboard ও admin API ব্যবহার করা যাবে।
 
 ## ৪. VPS-এ Docker deployment
 

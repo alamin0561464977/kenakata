@@ -32,6 +32,7 @@ import {
   PRODUCT_BATCH_SIZE,
 } from './api';
 import { authErrorMessage } from './auth/useAuthError';
+import { useAuth } from './auth/AuthContext';
 import {
   exchangeFirebaseSession,
   getFirebaseAuth,
@@ -69,19 +70,21 @@ const appendUniqueProducts = (current, next) => {
   return [...current, ...next.filter((product) => !seen.has(product.id))];
 };
 
-async function uploadAdminImage(file, adminKey) {
+async function uploadAdminImage(file, token) {
   if (!file) throw new Error('Choose an image to upload.');
-  if (!adminKey) throw new Error('Admin authorization is required to upload banner images.');
+  if (!token) throw new Error('Sign in with the administrator account to upload banner images.');
   const formData = new FormData();
   formData.append('image', file);
-  return apiRequest('/admin/media', { method: 'POST', adminKey, body: formData });
+  return apiRequest('/admin/media', { method: 'POST', token, body: formData });
 }
 
 function App() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const location = useLocation();
+  const { loading: authLoading } = useAuth();
   const { theme, cart, wishlist, comparison, token, user } = useSelector((state) => state.commerce);
+  const isAdmin = user?.role === 'admin';
   const backendTokenRef = useRef(token);
   backendTokenRef.current = token;
   const setSession = useCallback((nextToken, nextUser) => dispatch(setSessionAction({ token: nextToken, user: nextUser })), [dispatch]);
@@ -109,7 +112,6 @@ function App() {
   const [carouselRetry, setCarouselRetry] = useState(0);
   const [categoryError, setCategoryError] = useState('');
   const [activeNav, setActiveNav] = useState('shop');
-  const [authorizedAdminKey, setAuthorizedAdminKey] = useState('');
   const [carouselSlides, setCarouselSlides] = useState(DEFAULT_CAROUSEL_SLIDES);
   const [category, setCategory] = useState('All Products');
   const [sortBy, setSortBy] = useState('featured');
@@ -309,6 +311,12 @@ function App() {
     let active = true;
     const syncProductRoute = async () => {
       const pathname = location.pathname.replace(/\/+$/, '') || '/';
+      if (!authLoading && (pathname === '/admin' || pathname === '/admin/carousel') && !isAdmin) {
+        setProductRouteLoading(false);
+        setActiveNav('shop');
+        navigate('/', { replace: true });
+        return;
+      }
       if (pathname === '/admin/carousel') {
         setProductRouteLoading(false);
         setSelectedProduct(null);
@@ -380,7 +388,7 @@ function App() {
     };
     syncProductRoute();
     return () => { active = false; };
-  }, [activeNav, catalog, catalogLoading, location.pathname, selectedProduct]);
+  }, [activeNav, authLoading, catalog, catalogLoading, isAdmin, location.pathname, navigate, selectedProduct]);
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -573,6 +581,7 @@ function App() {
         open={mobileNavOpen}
         orderCount={orderCount}
         cartCount={cartCount()}
+        isAdmin={isAdmin}
         onToggleCollapsed={() => setSidebarCollapsed((collapsed) => !collapsed)}
         onClose={() => setMobileNavOpen(false)}
         onSelectNav={selectNav}
@@ -601,6 +610,7 @@ function App() {
           cartCount={cartCount()}
           theme={theme}
           user={user}
+          isAdmin={isAdmin}
           onToggleMenu={() => setMobileNavOpen((open) => !open)}
           onSelectNav={selectNav}
           onSelectCategory={selectCategory}
@@ -637,7 +647,7 @@ function App() {
               error={carouselError}
               onRetry={() => setCarouselRetry((retry) => retry + 1)}
               onAction={handleCampaignAction}
-              canEdit={Boolean(authorizedAdminKey)}
+              canEdit={isAdmin}
               onEdit={openCarouselManager}
             />
             <HomeFeatured products={catalog} wishlist={wishlist} comparison={comparison}
@@ -698,24 +708,21 @@ function App() {
           }}
           onNotify={notify} />}
         {activeNav === 'policy' && <PolicyPage page={policyPage} onBack={() => selectNav('shop')} onNavigatePolicy={navigatePolicy} />}
-        {activeNav === 'admin' && <AdminView
+        {isAdmin && activeNav === 'admin' && <AdminView
           products={catalog}
           token={token}
-          authorizedAdminKey={authorizedAdminKey}
-          onAdminAuthorized={setAuthorizedAdminKey}
           onOpenCarouselManager={openCarouselManager}
           onOpen={(product) => setSelectedProduct(product)}
           onNotify={notify}
           onProductSaved={syncSavedProduct}
         />}
-        {activeNav === 'admin-carousel' && <CarouselManagerPage
-          adminKey={authorizedAdminKey}
-          onAdminKeyChange={setAuthorizedAdminKey}
+        {isAdmin && activeNav === 'admin-carousel' && <CarouselManagerPage
+          token={token}
           slides={carouselSlides}
           categories={availableCategories.filter((item) => item !== 'All Products')}
           onSaved={saveCarouselSlides}
           onNotify={notify}
-          onUploadImage={(file) => uploadAdminImage(file, authorizedAdminKey)}
+          onUploadImage={(file) => uploadAdminImage(file, token)}
           onBackToStore={() => {
             navigate('/');
             setActiveNav('shop');
@@ -742,7 +749,7 @@ function App() {
 
 function FixedSidebar({
   activeNav, category, categories: categoryNames, dealsOnly, collapsed, open, orderCount, cartCount,
-  onToggleCollapsed, onClose, onSelectNav, onSelectCategory, onSelectDeals,
+  isAdmin, onToggleCollapsed, onClose, onSelectNav, onSelectCategory, onSelectDeals,
   onOpenAccount, onOpenCart, onOpenCarouselManager,
 }) {
   const choose = (action) => {
@@ -777,12 +784,12 @@ function FixedSidebar({
           </button>; })}
         </div>
         <span className="sidebar-group-label">YOUR BAZARMAX</span>
-        {navItems.filter((item) => item.id !== 'shop').map((item) => <button key={item.id} className={`sidebar-link ${activeNav === item.id ? 'active' : ''}`} type="button" title={item.label} onClick={() => choose(() => onSelectNav(item.id))}>
+        {navItems.filter((item) => item.id !== 'shop' && (item.id !== 'admin' || isAdmin)).map((item) => <button key={item.id} className={`sidebar-link ${activeNav === item.id ? 'active' : ''}`} type="button" title={item.label} onClick={() => choose(() => onSelectNav(item.id))}>
           <item.icon size={17} /><span className="sidebar-link-copy">{item.label}</span>{item.id === 'orders' && orderCount > 0 && <span className="sidebar-count">{orderCount}</span>}
         </button>)}
-        <button className={`sidebar-link ${activeNav === 'admin-carousel' ? 'active' : ''}`} type="button" title="Carousel manager" onClick={() => choose(onOpenCarouselManager)}>
+        {isAdmin && <button className={`sidebar-link ${activeNav === 'admin-carousel' ? 'active' : ''}`} type="button" title="Carousel manager" onClick={() => choose(onOpenCarouselManager)}>
           <Sparkles size={17} /><span className="sidebar-link-copy">Carousel manager</span>
-        </button>
+        </button>}
         <button className="sidebar-link" type="button" title={`Shopping bag, ${cartCount} items`} onClick={() => choose(onOpenCart)}>
           <ShoppingBag size={17} /><span className="sidebar-link-copy">Your bag</span>{cartCount > 0 && <span className="sidebar-count">{cartCount}</span>}
         </button>
@@ -803,7 +810,7 @@ function FixedSidebar({
 }
 
 function Navbar({
-  activeNav, category, categories: categoryNames, categoryError, mobileNavOpen, search, searchOpen, suggestions, orderCount,
+  activeNav, category, categories: categoryNames, categoryError, mobileNavOpen, search, searchOpen, suggestions, orderCount, isAdmin,
   cartCount, theme, user, onToggleMenu, onSelectNav, onSelectCategory, onSubmitSearch,
   onSearchChange, onSearchFocus, onSearchBlur, onClearSearch, onSuggestionSelect,
   onToggleTheme, onOpenAccount, onOpenCart,
@@ -816,7 +823,7 @@ function Navbar({
         <span>BazarMax<small>THOUGHTFUL FINDS, MADE CLOSE</small></span>
       </button>
       <nav className="main-nav" aria-label="Main navigation">
-        {navItems.map((item) => <button key={item.id} className={activeNav === item.id ? 'nav-link active' : 'nav-link'} onClick={() => onSelectNav(item.id)}>
+        {navItems.filter((item) => item.id !== 'admin' || isAdmin).map((item) => <button key={item.id} className={activeNav === item.id ? 'nav-link active' : 'nav-link'} onClick={() => onSelectNav(item.id)}>
           {item.label}{item.id === 'shop' && <ChevronDown size={13} />}
         </button>)}
       </nav>
@@ -1198,12 +1205,10 @@ function WalletView({ token, onNotify, onSignIn }) {
 }
 
 function AdminView({
-  products: catalog, token, authorizedAdminKey, onAdminAuthorized, onOpenCarouselManager,
+  products: catalog, token, onOpenCarouselManager,
   onOpen, onNotify, onProductSaved,
 }) {
   const [tab, setTab] = useState('Overview');
-  const [adminKey, setAdminKey] = useState('');
-  const [authorizedKey, setAuthorizedKey] = useState(authorizedAdminKey);
   const [analytics, setAnalytics] = useState(null);
   const [adminProducts, setAdminProducts] = useState(catalog);
   const [adminOrders, setAdminOrders] = useState([]);
@@ -1215,19 +1220,17 @@ function AdminView({
   const [addProductOpen, setAddProductOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
   const [manageSchemas, setManageSchemas] = useState(false);
-  const request = (path, options = {}) => apiRequest(path, { ...options, adminKey: authorizedKey });
-  const loadAdminData = async (key) => {
+  const request = (path, options = {}) => apiRequest(path, { ...options, token });
+  const loadAdminData = async () => {
     setLoading(true);
     setLoadError('');
     try {
       const [stats, listing, orders, schemas] = await Promise.all([
-        apiRequest('/admin/analytics', { adminKey: key }),
-        apiRequest('/admin/products', { adminKey: key }),
-        apiRequest('/admin/orders', { adminKey: key }),
-        apiRequest('/admin/category-schemas', { adminKey: key }),
+        apiRequest('/admin/analytics', { token }),
+        apiRequest('/admin/products', { token }),
+        apiRequest('/admin/orders', { token }),
+        apiRequest('/admin/category-schemas', { token }),
       ]);
-      setAuthorizedKey(key);
-      onAdminAuthorized(key);
       setAnalytics(stats);
       setAdminProducts(listing.items.map(productFromApi));
       setAdminOrders(orders.orders);
@@ -1248,7 +1251,7 @@ function AdminView({
     } catch (error) { onNotify(error.message); }
   };
   const uploadImage = async (file) => {
-    const result = await uploadAdminImage(file, authorizedKey);
+    const result = await uploadAdminImage(file, token);
     onNotify('Optimized WebP image uploaded to Cloudinary.');
     return result.url;
   };
@@ -1299,27 +1302,22 @@ function AdminView({
         body: JSON.stringify({ otp: deliveryOtps[order.code] || '' }),
       });
       onNotify(`Delivery verified. ৳${cashback.toLocaleString()} cashback credited.`);
-      await loadAdminData(authorizedKey);
+      await loadAdminData();
     } catch (error) { onNotify(error.message); }
   };
   useEffect(() => {
-    if (!authorizedKey) setAdminProducts(catalog);
-  }, [authorizedKey, catalog]);
+    if (!token) setAdminProducts(catalog);
+  }, [token, catalog]);
   useEffect(() => {
-    if (authorizedAdminKey && authorizedAdminKey !== authorizedKey) setAuthorizedKey(authorizedAdminKey);
-  }, [authorizedAdminKey, authorizedKey]);
-  useEffect(() => {
-    if (authorizedKey && !analytics) loadAdminData(authorizedKey).catch((error) => onNotify(error.message));
-  }, [authorizedKey]);
-  useEffect(() => {
-    if (!authorizedKey) return undefined;
-    const timer = setInterval(() => loadAdminData(authorizedKey).catch((error) => onNotify(error.message)), 30000);
+    if (!token) return undefined;
+    if (!analytics) loadAdminData().catch((error) => onNotify(error.message));
+    const timer = setInterval(() => loadAdminData().catch((error) => onNotify(error.message)), 30000);
     return () => clearInterval(timer);
-  }, [authorizedKey]);
+  }, [token]);
   const chartData = analytics?.dailyRevenue?.map(({ _id, revenue }) => ({ day: _id.slice(5), sales: revenue })) || [];
-  return <section className="admin-page"><div className="admin-top"><div><div className="eyebrow"><span /> THE BACKSTAGE</div><h1>Admin <em>studio.</em></h1></div><button className="button button-outline" onClick={onOpenCarouselManager}><Sparkles size={15} /> Carousel manager</button></div>{!authorizedKey ? <><form className="admin-access" onSubmit={(event) => { event.preventDefault(); loadAdminData(adminKey).catch((error) => onNotify(error.message)); }}><label>Admin API key<input type="password" autoComplete="current-password" value={adminKey} onChange={(event) => setAdminKey(event.target.value)} required /></label><button className="button button-dark" disabled={loading}>{loading ? 'Connecting…' : <>Open admin studio <ArrowRight size={14} /></>}</button></form>{loadError && <div className="data-state data-state-error" role="alert"><span>{loadError}</span><button className="button button-outline" type="button" disabled={loading} onClick={() => loadAdminData(adminKey).catch((error) => onNotify(error.message))}>{loading ? 'Retrying…' : 'Try again'}</button></div>}</> : <><div className="admin-tabs">{['Overview','Products','Orders'].map((item) => <button key={item} className={tab === item ? 'active' : ''} onClick={() => setTab(item)}>{item}</button>)}<span><span className="live-dot" /> CONNECTED</span></div>
+  return <section className="admin-page"><div className="admin-top"><div><div className="eyebrow"><span /> THE BACKSTAGE</div><h1>Admin <em>studio.</em></h1></div><button className="button button-outline" onClick={onOpenCarouselManager}><Sparkles size={15} /> Carousel manager</button></div><div className="admin-tabs">{['Overview','Products','Orders'].map((item) => <button key={item} className={tab === item ? 'active' : ''} onClick={() => setTab(item)}>{item}</button>)}<span><span className="live-dot" /> CONNECTED</span></div>
     {loading && !analytics && <div className="data-state" role="status"><span className="loading-spinner" /> Loading admin data…</div>}
-    {loadError && <div className="data-state data-state-error" role="alert"><span>{loadError}</span><button className="button button-outline" type="button" disabled={loading} onClick={() => loadAdminData(authorizedKey).catch((error) => onNotify(error.message))}>{loading ? 'Retrying…' : 'Try again'}</button></div>}
+    {loadError && <div className="data-state data-state-error" role="alert"><span>{loadError}</span><button className="button button-outline" type="button" disabled={loading} onClick={() => loadAdminData().catch((error) => onNotify(error.message))}>{loading ? 'Retrying…' : 'Try again'}</button></div>}
     {tab === 'Overview' && analytics && <><div className="metric-grid"><Metric label="Sales today" value={formatPrice(analytics.todaySales)} change="paid orders" icon={Wallet} /><Metric label="Revenue this month" value={formatPrice(analytics.monthlyRevenue)} change="paid orders" icon={ArrowUpRight} /><Metric label="Orders this month" value={analytics.monthlyOrderVolume.toLocaleString()} change="all statuses" icon={Package} /><Metric label="Active products" value={adminProducts.filter((product) => product.visible).length.toLocaleString()} change="visible now" icon={Sparkles} /></div><div className="analytics-grid"><div className="chart-card"><div className="chart-heading"><div><span>REVENUE OVERVIEW</span><h3>Last 30 days</h3></div></div><div className="chart-legend"><i /> Sales <strong>{formatPrice(analytics.monthlyRevenue)}</strong><span>verified paid orders</span></div><div className="chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={chartData} margin={{ top: 10, right: 3, left: -25, bottom: 0 }}><defs><linearGradient id="salesFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#64896d" stopOpacity={0.19} /><stop offset="95%" stopColor="#64896d" stopOpacity={0} /></linearGradient></defs><CartesianGrid vertical={false} stroke="#e9ede8" strokeDasharray="3 5" /><XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill: '#9aa39a', fontSize: 11 }} /><Tooltip formatter={(value) => [formatPrice(value), 'Revenue']} /><Area type="monotone" dataKey="sales" stroke="#64896d" strokeWidth={2.6} fill="url(#salesFill)" /></AreaChart></ResponsiveContainer></div></div><div className="top-products"><div className="chart-heading"><div><span>PRODUCT SPOTLIGHT</span><h3>Top sellers</h3></div><button onClick={() => setTab('Products')}>See all <ArrowRight size={13} /></button></div>{analytics.topProducts.map((item, index) => { const product = adminProducts.find((entry) => entry.id === item._id); return <button className="spotlight-row" key={item._id} onClick={async () => { try {     const growth = await request(`/admin/products/${item._id}/analytics`); setAnalyticsProduct({ ...productFromApi(growth.product), sold: growth.totalUnitsSold, stock: growth.inventory, interestHistory: growth.interest.map((point) => ({ day: point._id.slice(5), interest: point.views })) }); } catch (error) { onNotify(error.message); } }}><span className="spotlight-rank">0{index + 1}</span><img src={product?.image || ''} alt="" /><span><b>{item.name}</b><small>{item.unitsSold} sold · {item.stock} in stock</small></span><strong>{item.unitsSold}<ArrowUpRight size={12} /></strong></button>; })}</div></div>{analyticsProduct && <ProductGrowth product={analyticsProduct} onClose={() => setAnalyticsProduct(null)} />}<div className="admin-footnote"><ShieldCheck size={15} /> Analytics reflect orders recorded in the database.</div></>}
     {tab === 'Products' && <div className="inventory-card">
       <div className="inventory-heading">
@@ -1354,8 +1352,7 @@ function AdminView({
         </div>)}
       </div>
     </div>}
-    {tab === 'Orders' && <div className="inventory-card order-admin"><div className="inventory-heading"><div><h3>Orders coming through</h3><span>Delivery completion remains OTP protected.</span></div></div>{adminOrders.map((order) => <div className="admin-order-row" key={order.code}><b>{order.code}</b><span>{formatPrice(order.total)}</span><select aria-label={`Update status for ${order.code}`} value={order.status} onChange={(event) => request(`/admin/orders/${order.code}`, { method: 'PATCH', body: JSON.stringify({ status: event.target.value }) }).then(() => { onNotify(`${order.code} updated.`); loadAdminData(authorizedKey).catch((error) => onNotify(error.message)); }).catch((error) => onNotify(error.message))}><option value="processing">Processing</option><option value="shipped">Shipped</option><option value="out_for_delivery">Out for delivery</option><option value="cancelled">Cancelled</option><option value="delivered" disabled>Delivered (OTP)</option></select><select aria-label={`Payment status for ${order.code}`} value={order.paymentStatus} onChange={(event) => request(`/admin/orders/${order.code}`, { method: 'PATCH', body: JSON.stringify({ paymentStatus: event.target.value }) }).then(() => { onNotify(`${order.code} payment status updated.`); loadAdminData(authorizedKey).catch((error) => onNotify(error.message)); }).catch((error) => onNotify(error.message))}><option value="pending">Payment pending</option><option value="paid">Verified paid</option><option value="failed">Payment failed</option><option value="refunded" disabled>Refunded</option></select>{order.status === 'out_for_delivery' && <div className="delivery-verify"><input inputMode="numeric" maxLength="6" placeholder="6-digit OTP" aria-label={`Delivery OTP for ${order.code}`} value={deliveryOtps[order.code] || ''} onChange={(event) => setDeliveryOtps((state) => ({ ...state, [order.code]: event.target.value.replace(/\D/g, '').slice(0, 6) }))} /><button className="button button-dark" onClick={() => verifyDelivery(order)}>Verify delivery</button></div>}</div>)}</div>}
-    </>}
+    {tab === 'Orders' && <div className="inventory-card order-admin"><div className="inventory-heading"><div><h3>Orders coming through</h3><span>Delivery completion remains OTP protected.</span></div></div>{adminOrders.map((order) => <div className="admin-order-row" key={order.code}><b>{order.code}</b><span>{formatPrice(order.total)}</span><select aria-label={`Update status for ${order.code}`} value={order.status} onChange={(event) => request(`/admin/orders/${order.code}`, { method: 'PATCH', body: JSON.stringify({ status: event.target.value }) }).then(() => { onNotify(`${order.code} updated.`); loadAdminData().catch((error) => onNotify(error.message)); }).catch((error) => onNotify(error.message))}><option value="processing">Processing</option><option value="shipped">Shipped</option><option value="out_for_delivery">Out for delivery</option><option value="cancelled">Cancelled</option><option value="delivered" disabled>Delivered (OTP)</option></select><select aria-label={`Payment status for ${order.code}`} value={order.paymentStatus} onChange={(event) => request(`/admin/orders/${order.code}`, { method: 'PATCH', body: JSON.stringify({ paymentStatus: event.target.value }) }).then(() => { onNotify(`${order.code} payment status updated.`); loadAdminData().catch((error) => onNotify(error.message)); }).catch((error) => onNotify(error.message))}><option value="pending">Payment pending</option><option value="paid">Verified paid</option><option value="failed">Payment failed</option><option value="refunded" disabled>Refunded</option></select>{order.status === 'out_for_delivery' && <div className="delivery-verify"><input inputMode="numeric" maxLength="6" placeholder="6-digit OTP" aria-label={`Delivery OTP for ${order.code}`} value={deliveryOtps[order.code] || ''} onChange={(event) => setDeliveryOtps((state) => ({ ...state, [order.code]: event.target.value.replace(/\D/g, '').slice(0, 6) }))} /><button className="button button-dark" onClick={() => verifyDelivery(order)}>Verify delivery</button></div>}</div>)}</div>}
   </section>;
 }
 
@@ -1678,37 +1675,30 @@ function AdminProductForm({ product, categorySchemas, onUploadImage, onCancel, o
 }
 
 function CarouselManagerPage({
-  adminKey, onAdminKeyChange, slides: storefrontSlides, onSaved, onNotify, onUploadImage,
+  token, slides: storefrontSlides, onSaved, onNotify, onUploadImage,
   onBackToStore, onBackToAdmin, categories,
 }) {
-  const [accessKey, setAccessKey] = useState(adminKey);
   const [slides, setSlides] = useState(storefrontSlides);
-  const [loading, setLoading] = useState(Boolean(adminKey));
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploadingId, setUploadingId] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!adminKey) {
-      setSlides(storefrontSlides);
-      setLoading(false);
-      return undefined;
-    }
     let active = true;
     setLoading(true);
     setError('');
-    apiRequest('/admin/carousel', { adminKey })
+    apiRequest('/admin/carousel', { token })
       .then(({ slides: result }) => { if (active) setSlides(carouselSlidesFromApi(result)); })
       .catch((requestError) => {
         if (active) {
           setError(requestError.message);
           onNotify(requestError.message);
-          onAdminKeyChange('');
         }
       })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [adminKey]);
+  }, [token]);
 
   const updateSlide = (id, changes) => setSlides((current) => current.map((slide) => (
     slide.id === id ? { ...slide, ...changes } : slide
@@ -1769,7 +1759,7 @@ function CarouselManagerPage({
     try {
       const { slides: savedSlides } = await apiRequest('/admin/carousel', {
         method: 'PUT',
-        adminKey,
+        token,
         body: JSON.stringify({ slides }),
       });
       const normalized = carouselSlidesFromApi(savedSlides);
@@ -1796,17 +1786,7 @@ function CarouselManagerPage({
         <button className="button button-dark" type="button" onClick={onBackToAdmin}><LayoutDashboard size={15} /> Back to Admin</button>
       </div>
     </div>
-    {!adminKey ? <form className="carousel-access-card" onSubmit={(event) => {
-      event.preventDefault();
-      setError('');
-      onAdminKeyChange(accessKey.trim());
-      setLoading(true);
-    }}>
-      <span className="carousel-access-icon"><ShieldCheck size={20} /></span>
-      <div><h2>Admin access required</h2><p>Use your existing Admin API key to manage homepage slides.</p></div>
-      <label>Admin API key<input type="password" autoComplete="current-password" value={accessKey} onChange={(event) => setAccessKey(event.target.value)} required /></label>
-      <button className="button button-dark" type="submit" disabled={loading}>{loading ? 'Checking access…' : 'Open carousel editor'} <ArrowRight size={15} /></button>
-    </form> : loading ? <div className="carousel-manager-loading"><span className="loading-dot" /> Loading saved slides…</div> : <form className="carousel-manager-form" onSubmit={saveSlides}>
+    {loading ? <div className="carousel-manager-loading"><span className="loading-dot" /> Loading saved slides…</div> : <form className="carousel-manager-form" onSubmit={saveSlides}>
       <div className="carousel-manager-summary">
         <div><b>{slides.length} / {MAX_PROMO_SLIDES}</b><span>slides · <b>{slides.filter((slide) => slide.active).length}</b> active on storefront</span></div>
         <button className="button button-outline" type="button" onClick={addSlide} disabled={slides.length >= MAX_PROMO_SLIDES}><Plus size={15} /> Add slide</button>
@@ -1880,7 +1860,6 @@ function CarouselManagerPage({
         <button className="button button-dark" type="submit" disabled={saving || Boolean(uploadingId)}>{saving ? 'Saving slides…' : 'Save carousel'} <Check size={15} /></button>
       </div>
     </form>}
-    {error && !adminKey && <p className="form-error carousel-access-error" role="alert">{error}</p>}
   </section>;
 }
 

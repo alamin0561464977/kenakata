@@ -127,7 +127,7 @@ router.get('/:code', requireAuth, async (req, res, next) => {
   }
 });
 
-router.post('/:code/verify-delivery', requireAdmin, validateBody(deliveryOtpBody), async (req, res, next) => {
+router.post('/:code/verify-delivery', requireAuth, requireAdmin, validateBody(deliveryOtpBody), async (req, res, next) => {
   const session = await mongoose.startSession();
   try {
     if (typeof req.body.otp !== 'string' || !/^\d{6}$/.test(req.body.otp)) return res.status(400).json({ error: 'A six-digit delivery OTP is required.' });
@@ -153,7 +153,16 @@ router.post('/:code/verify-delivery', requireAdmin, validateBody(deliveryOtpBody
       order.otpHash = undefined;
       await order.save({ session });
       if (reward > 0) {
-        await User.updateOne({ _id: order.user }, { $inc: { walletBalance: reward } }, { session });
+        await User.updateOne(
+          { _id: order.user },
+          {
+            $inc: {
+              walletBalance: reward,
+              'walletBalances.$[wallet].balance': reward,
+            },
+          },
+          { arrayFilters: [{ 'wallet.currency': 'BDT' }], session },
+        );
         await WalletTransaction.create([{
           user: order.user, order: order._id, type: 'cashback', amount: reward,
           description: `OTP-verified delivery reward for ${order.code}`,

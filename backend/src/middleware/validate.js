@@ -25,10 +25,20 @@ export const loginBody = z.object({
   password: z.string().min(1).max(128),
 }).strict();
 
+const preferenceBody = z.object({
+  theme: z.enum(['light', 'dark']).optional(),
+  searchHistory: z.array(z.string().trim().min(1).max(100)).max(50).optional(),
+  likedCategories: z.array(z.string().trim().min(1).max(80)).max(100).optional(),
+  custom: z.record(
+    z.string().trim().min(1).max(80),
+    z.union([z.string().max(500), z.number().finite(), z.boolean(), z.null()]),
+  ).refine((value) => Object.keys(value).length <= 50, 'At most 50 custom preferences are allowed.').optional(),
+}).strict().refine((value) => Object.keys(value).length > 0, 'At least one preference is required.');
+
 export const profileBody = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   username: z.string().trim().min(3).max(30).optional(),
-  preferences: z.object({ theme: z.enum(['light', 'dark']) }).strict().optional(),
+  preferences: preferenceBody.optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, 'At least one profile field is required.');
 
 export const contactChangeBody = z.discriminatedUnion('type', [

@@ -2,16 +2,16 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import multer from 'multer';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import User from '../models/User.js';
 import UserVerification from '../models/UserVerification.js';
 import WalletTransaction from '../models/WalletTransaction.js';
 import { requireAuth } from '../middleware/auth.js';
 import {
-  validateBody, registerBody, loginBody, profileBody, contactChangeBody,
+  validateBody, loginBody, profileBody, contactChangeBody,
   contactVerifyBody, passwordResetRequestBody, passwordResetCompleteBody, firebaseAuthBody,
 } from '../middleware/validate.js';
-import { sendVerificationCode, sendWelcomeEmail } from '../services/email.js';
+import { sendVerificationCode } from '../services/email.js';
 import { sendVerificationSms } from '../services/sms.js';
 import {
   bangladeshPhoneLookupValues, consumeUserVerification, createUserVerification,
@@ -19,6 +19,7 @@ import {
 } from '../services/userVerification.js';
 import { uploadUserAvatar } from '../services/cloudinary.js';
 import { verifyFirebaseIdToken } from '../services/firebaseAuth.js';
+import { roleForEmail } from '../services/userRole.js';
 
 const router = Router();
 const avatarUpload = multer({
@@ -42,26 +43,8 @@ function generatedUsername() {
   return `customer-${randomBytes(10).toString('hex')}`;
 }
 
-router.post('/register', validateBody(registerBody), async (req, res, next) => {
-  try {
-    const { name, username, email, phone, password } = req.body;
-    if (![name, email, password].every((value) => typeof value === 'string' && value.trim())) {
-      return res.status(400).json({ error: 'Name, email and password are required.' });
-    }
-    if (password.length < 10 || password.length > 128) return res.status(400).json({ error: 'Password must be 10–128 characters.' });
-    const passwordHash = await bcrypt.hash(password, 12);
-    const user = await User.create({
-      name, username: username || generatedUsername(), email, phone: phone ? normalizeBangladeshPhone(phone) : undefined, passwordHash,
-    });
-    try {
-      await sendWelcomeEmail(user.email, user.name);
-    } catch (emailError) {
-      console.error('Welcome email failed:', emailError);
-    }
-    return res.status(201).json({ token: issueToken(user), user: publicUser(user) });
-  } catch (error) {
-    return next(error);
-  }
+router.post('/register', (_req, res) => {
+  return res.status(410).json({ error: 'Create accounts through Firebase and verify the email address before signing in.' });
 });
 
 router.post('/firebase', validateBody(firebaseAuthBody), async (req, res, next) => {
@@ -69,13 +52,11 @@ router.post('/firebase', validateBody(firebaseAuthBody), async (req, res, next) 
     const identity = await verifyFirebaseIdToken(req.body.idToken);
     const email = identity.email?.toLowerCase().trim();
     if (!email || !identity.uid) return res.status(400).json({ error: 'A verified email is required for this sign-in method.' });
+    if (!identity.email_verified) return res.status(403).json({ error: 'Verify your email address before signing in.' });
 
     let user = await User.findOne({ firebaseUid: identity.uid }).select('+firebaseUid');
     if (!user) {
       user = await User.findOne({ email }).select('+firebaseUid');
-      if (user && user.firebaseUid !== identity.uid && !identity.email_verified) {
-        return res.status(403).json({ error: 'Verify your email address before linking this sign-in method.' });
-      }
       if (user && user.firebaseUid && user.firebaseUid !== identity.uid) {
         return res.status(409).json({ error: 'This email is already linked to another sign-in method.' });
       }
@@ -87,16 +68,23 @@ router.post('/firebase', validateBody(firebaseAuthBody), async (req, res, next) 
         name: identity.name?.trim() || email.split('@')[0],
         username: generatedUsername(),
         email,
-        emailVerified: Boolean(identity.email_verified),
+        emailVerified: true,
         avatarUrl: identity.picture || '',
         firebaseUid: identity.uid,
         passwordHash,
+        role: roleForEmail(email),
+        lastLoginAt: new Date(),
       });
     } else {
       const updates = {
         firebaseUid: identity.uid,
-        emailVerified: Boolean(identity.email_verified),
+        emailVerified: true,
+        role: roleForEmail(email),
+        lastLoginAt: new Date(),
+        walletBalances: walletBalancesWithLegacyBalance(user),
       };
+      if (user.email.toLowerCase() !== email) updates.email = email;
+      if (!await User.exists({ _id: user._id, userId: { $exists: true } })) updates.userId = randomUUID();
       if (!user.avatarUrl && identity.picture) updates.avatarUrl = identity.picture;
       user = await User.findByIdAndUpdate(
         user._id,
@@ -118,6 +106,12 @@ router.post('/login', validateBody(loginBody), async (req, res, next) => {
     if (typeof email !== 'string' || typeof password !== 'string') return res.status(400).json({ error: 'Email and password are required.' });
     const user = await User.findOne({ email: email.toLowerCase().trim() }).select('+passwordHash');
     if (!user || !(await bcrypt.compare(password, user.passwordHash))) return res.status(401).json({ error: 'Email or password is incorrect.' });
+    if (!user.emailVerified) return res.status(403).json({ error: 'Verify your email address before signing in.' });
+    user.role = roleForEmail(user.email);
+    user.lastLoginAt = new Date();
+    if (!await User.exists({ _id: user._id, userId: { $exists: true } })) user.userId = randomUUID();
+    user.walletBalances = walletBalancesWithLegacyBalance(user);
+    await user.save();
     return res.json({ token: issueToken(user), user: publicUser(user) });
   } catch (error) {
     return next(error);
@@ -239,6 +233,7 @@ router.post('/me/contacts/verify', requireAuth, validateBody(contactVerifyBody),
       if (conflict) return res.status(409).json({ error: 'That email is already linked to another account.' });
       user.email = verification.target;
       user.emailVerified = true;
+      user.role = roleForEmail(user.email);
     } else {
       const conflict = await User.exists({
         phone: { $in: bangladeshPhoneLookupValues(verification.target) },
@@ -311,16 +306,31 @@ router.post('/password-reset/complete', validateBody(passwordResetCompleteBody),
 function publicUser(user) {
   return {
     id: user.id,
+    userId: user.userId || user.id,
     name: user.name,
     username: user.username,
     email: user.email,
     emailVerified: user.emailVerified,
+    role: user.role,
     phone: user.phone,
     phoneVerified: user.phoneVerified,
     avatarUrl: user.avatarUrl,
     walletBalance: user.walletBalance,
+    walletBalances: user.walletBalances,
+    profileDetails: user.profileDetails,
+    addressBook: user.addressBook,
     preferences: user.preferences,
+    createdAt: user.createdAt,
+    lastLoginAt: user.lastLoginAt,
   };
+}
+
+function walletBalancesWithLegacyBalance(user) {
+  const balances = (user.walletBalances || []).map(({ currency, balance }) => ({ currency, balance }));
+  const bdtWallet = balances.find(({ currency }) => currency === 'BDT');
+  if (!bdtWallet) balances.push({ currency: 'BDT', balance: user.walletBalance || 0 });
+  else if (bdtWallet.balance === 0 && user.walletBalance > 0) bdtWallet.balance = user.walletBalance;
+  return balances;
 }
 
 function maskEmail(email) {

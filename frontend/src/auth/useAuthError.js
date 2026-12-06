@@ -5,6 +5,7 @@ const errorMessages = {
   'auth/email-already-in-use': 'এই ইমেইল দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট আছে। সাইন ইন করুন।',
   'auth/invalid-email': 'সঠিক ইমেইল ঠিকানা লিখুন।',
   'auth/invalid-credential': 'ইমেইল অথবা পাসওয়ার্ড সঠিক নয়।',
+  'auth/email-not-verified': 'সাইন ইন করার আগে আপনার ইমেইল যাচাই করুন।',
   'auth/user-not-found': 'এই ইমেইলে কোনো অ্যাকাউন্ট পাওয়া যায়নি।',
   'auth/wrong-password': 'ইমেইল অথবা পাসওয়ার্ড সঠিক নয়।',
   'auth/weak-password': 'আরও শক্তিশালী পাসওয়ার্ড ব্যবহার করুন।',

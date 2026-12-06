@@ -12,11 +12,13 @@ an explicit loading or error state rather than substituting sample products.
 1. Install Node.js 20+ and MongoDB (transactions require a replica set, even a
    single-node local replica set).
 2. Copy `backend/.env.example` to `backend/.env`; set a strong `JWT_SECRET`
-   and `ADMIN_API_KEY`. Backend environment values are loaded from that file.
+   and `ADMIN_EMAIL` (the single verified Firebase account that receives the
+   administrator role). Backend environment values are loaded from that file.
    The frontend uses `frontend/.env` for `VITE_API_BASE_URL` (see
    `frontend/.env.example`); `/api` is the default. Add the Firebase web
-   configuration values shown in that example, and enable Email/Password,
-   Google, and Facebook providers in the Firebase console. The API also needs
+   configuration values shown in that example, and enable Email/Password and
+   Google providers in the Firebase console. Configure Firebase email
+   verification for new password-based accounts. The API also needs
    Firebase Admin credentials via Application Default Credentials or the
    `FIREBASE_SERVICE_ACCOUNT_JSON` environment variable. Set
    `FIREBASE_PROJECT_ID` when the deployment host does not expose a project ID
@@ -31,14 +33,12 @@ an explicit loading or error state rather than substituting sample products.
 
 - `frontend/src/`: React/Vite storefront, responsive CSS, Framer Motion, Recharts and
   Zustand persistence.
-- Public privacy policy: `/privacy-policy` (use
-  `https://www.bazarmex.com/privacy-policy` as the Facebook/Meta App Review
-  privacy policy URL after deploying to the production domain).
+- Public privacy policy: `/privacy-policy`.
 - `backend/src/models/`: strict Mongoose schemas with references for users, products,
   orders, product interest and wallet transactions.
 - `backend/src/routes/`: product/catalog, customer auth/profile, order and admin
-  operations. Admin routes require `x-admin-key`; customer routes require a
-  bearer JWT.
+  operations. Admin routes require a verified bearer session for the configured
+  `ADMIN_EMAIL`; customer routes require a bearer JWT.
 - `backend/src/middleware/validate.js`: strict Zod request-body schemas.
 - `backend/src/services/`: Cloudinary image pipeline, transactional delivery
   rewards and SMTP mail.
@@ -81,9 +81,8 @@ inside a MongoDB transaction. The configured tiers are order totals of ৳100–
 - Configure MongoDB as a replica set for atomic stock reservations and delivery
   rewards. For multi-instance deployment, replace the default in-memory rate
   limit store with a shared store such as Redis.
-- Put admin access behind an authenticated admin application/session and
-  network controls; the `x-admin-key` mechanism is a protected bootstrap, not
-  a substitute for individual administrator identities and permissions.
+- Restrict the configured `ADMIN_EMAIL` to a dedicated, verified Firebase
+  account and protect that mailbox with strong authentication.
 - Add a shared rate-limit store, payment/fulfillment integrations, operational
   monitoring, and end-to-end tests before launch. Firebase Auth restores the
   signed-in user through its auth-state listener; the API JWT remains memory-only

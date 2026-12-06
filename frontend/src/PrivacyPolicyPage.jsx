@@ -5,9 +5,9 @@ const policySections = [
   {
     title: 'আমরা কোন তথ্য সংগ্রহ করি',
     paragraphs: [
-      'অ্যাকাউন্ট তৈরি বা সাইন ইন করার সময় আপনার নাম, ইমেইল ঠিকানা, প্রোফাইল ছবি এবং ব্যবহৃত সাইন-ইন পদ্ধতির পরিচয় Firebase Authentication-এর মাধ্যমে প্রক্রিয়া হতে পারে। Google বা Facebook ব্যবহার করলে সংশ্লিষ্ট প্রদানকারী তাদের অনুমোদিত প্রোফাইল তথ্য আমাদের সঙ্গে শেয়ার করতে পারে।',
+      'অ্যাকাউন্ট তৈরি বা সাইন ইন করার সময় আপনার নাম, ইমেইল ঠিকানা, প্রোফাইল ছবি এবং ব্যবহৃত সাইন-ইন পদ্ধতির পরিচয় Firebase Authentication-এর মাধ্যমে প্রক্রিয়া হতে পারে। Google ব্যবহার করলে সংশ্লিষ্ট প্রদানকারী তার অনুমোদিত প্রোফাইল তথ্য আমাদের সঙ্গে শেয়ার করতে পারে।',
       'আপনি অর্ডার করলে আপনার দেওয়া প্রাপকের নাম, ফোন নম্বর, ডেলিভারি ঠিকানা, অর্ডারের পণ্য ও লেনদেনের অবস্থা সংরক্ষণ করা হয়। আপনি চাইলে অ্যাকাউন্টে প্রোফাইল ছবি, ফোন নম্বর, পছন্দ, রিভিউ এবং সহায়তা-সংক্রান্ত তথ্যও যোগ করতে পারেন।',
-      'কার্ট, পছন্দের পণ্য, তুলনার তালিকা এবং থিমের মতো কিছু পছন্দ আপনার ব্রাউজারে সংরক্ষিত থাকে। সেবা চালানো ও নিরাপত্তার জন্য অনুরোধ-সংক্রান্ত প্রযুক্তিগত তথ্যও প্রক্রিয়া হতে পারে।',
+      'অ্যাকাউন্টের পছন্দ হিসেবে খোঁজার ইতিহাস ও পছন্দের বিভাগ সংরক্ষণ হতে পারে। কার্ট, পছন্দের পণ্য, তুলনার তালিকা এবং থিমের মতো কিছু পছন্দ আপনার ব্রাউজারে সংরক্ষিত থাকে। সেবা চালানো ও নিরাপত্তার জন্য অনুরোধ-সংক্রান্ত প্রযুক্তিগত তথ্যও প্রক্রিয়া হতে পারে।',
     ],
   },
   {
@@ -18,10 +18,10 @@ const policySections = [
     ],
   },
   {
-    title: 'Firebase, Google ও Facebook',
+    title: 'Firebase ও Google',
     paragraphs: [
-      'ইমেইল/পাসওয়ার্ড, Google এবং Facebook সাইন-ইন Firebase Authentication-এর মাধ্যমে পরিচালিত হয়। আপনার পরিচয় যাচাইয়ের জন্য Firebase একটি authentication ID token তৈরি করে; BazarMax-এর সার্ভার সেই token যাচাই করে আপনার BazarMax অ্যাকাউন্টের সঙ্গে যুক্ত করে।',
-      'Google বা Facebook সাইন-ইন করলে সেই পরিষেবার গোপনীয়তা নীতি ও আপনার অনুমতির সেটিংস প্রযোজ্য। সংযুক্ত অ্যাপের অনুমতি Google বা Facebook অ্যাকাউন্ট থেকে প্রত্যাহার করতে পারেন। BazarMax-এ থাকা অ্যাকাউন্ট বা তথ্য মুছে ফেলার অনুরোধের জন্য নিচের “আপনার অধিকার ও তথ্য মুছে ফেলা” অংশ দেখুন।',
+      'ইমেইল/পাসওয়ার্ড এবং Google সাইন-ইন Firebase Authentication-এর মাধ্যমে পরিচালিত হয়। নতুন ইমেইল/পাসওয়ার্ড অ্যাকাউন্টে সাইন ইন করার আগে ইমেইল যাচাই করতে হবে। আপনার পরিচয় যাচাইয়ের জন্য Firebase একটি authentication ID token তৈরি করে; BazarMax-এর সার্ভার সেই token যাচাই করে আপনার BazarMax অ্যাকাউন্টের সঙ্গে যুক্ত করে।',
+      'Google সাইন-ইন করলে সেই পরিষেবার গোপনীয়তা নীতি ও আপনার অনুমতির সেটিংস প্রযোজ্য। সংযুক্ত অ্যাপের অনুমতি Google অ্যাকাউন্ট থেকে প্রত্যাহার করতে পারেন। BazarMax-এ থাকা অ্যাকাউন্ট বা তথ্য মুছে ফেলার অনুরোধের জন্য নিচের “আপনার অধিকার ও তথ্য মুছে ফেলা” অংশ দেখুন।',
     ],
   },
   {
@@ -42,7 +42,7 @@ const policySections = [
     title: 'আপনার অধিকার ও তথ্য মুছে ফেলা',
     paragraphs: [
       'আপনার অ্যাকাউন্টের প্রোফাইল তথ্য ও ছবি Account settings থেকে পর্যালোচনা বা হালনাগাদ করতে পারেন। অ্যাকাউন্ট বন্ধ করা, আপনার তথ্যের অনুলিপি চাওয়া বা মুছে ফেলার অনুরোধ জানাতে hello@bazarmex.com ঠিকানায় যোগাযোগ করুন।',
-      'অনুরোধ যাচাই করার পর প্রযোজ্য আইন ও চলমান অর্ডার/বিরোধ-সংক্রান্ত বাধ্যবাধকতা সাপেক্ষে ব্যবস্থা নেওয়া হবে। Google বা Facebook-এর সঙ্গে সরাসরি যুক্ত তথ্যের জন্য সংশ্লিষ্ট প্রদানকারীর privacy controls-ও ব্যবহার করুন।',
+      'অনুরোধ যাচাই করার পর প্রযোজ্য আইন ও চলমান অর্ডার/বিরোধ-সংক্রান্ত বাধ্যবাধকতা সাপেক্ষে ব্যবস্থা নেওয়া হবে। Google-এর সঙ্গে সরাসরি যুক্ত তথ্যের জন্য সংশ্লিষ্ট প্রদানকারীর privacy controls-ও ব্যবহার করুন।',
     ],
   },
   {
@@ -58,7 +58,7 @@ export default function PrivacyPolicyPage() {
   useEffect(() => {
     document.title = 'গোপনীয়তা নীতি | BazarMax';
     const description = document.querySelector('meta[name="description"]');
-    if (description) description.content = 'BazarMax কীভাবে অ্যাকাউন্ট, Google/Facebook sign-in, অর্ডার ও যোগাযোগের তথ্য সংগ্রহ, ব্যবহার ও সুরক্ষা করে—গোপনীয়তা নীতি।';
+    if (description) description.content = 'BazarMax কীভাবে অ্যাকাউন্ট, Google sign-in, অর্ডার ও যোগাযোগের তথ্য সংগ্রহ, ব্যবহার ও সুরক্ষা করে—গোপনীয়তা নীতি।';
     let canonical = document.querySelector('link[rel="canonical"]');
     if (!canonical) {
       canonical = document.createElement('link');
@@ -80,7 +80,7 @@ export default function PrivacyPolicyPage() {
       <div className="privacy-eyebrow"><ShieldCheck size={16} /> আপনার তথ্য, আপনার অধিকার</div>
       <h1>গোপনীয়তা নীতি</h1>
       <p className="privacy-lead">BazarMax-এ আপনি কীভাবে কেনাকাটা করেন এবং আপনার তথ্য কীভাবে ব্যবহার হয়, এই নীতিতে তা সহজভাবে ব্যাখ্যা করা হয়েছে।</p>
-      <p className="privacy-english-summary">BazarMax processes account, order and delivery information to provide the shopping service. Firebase Authentication supports email/password, Google and Facebook sign-in. We do not sell personal information. To request account or data deletion, contact hello@bazarmex.com.</p>
+      <p className="privacy-english-summary">BazarMax processes account, order and delivery information to provide the shopping service. Firebase Authentication supports email/password and Google sign-in, and new email/password accounts must verify their email before signing in. We do not sell personal information. To request account or data deletion, contact hello@bazarmex.com.</p>
       <p className="privacy-updated">সর্বশেষ হালনাগাদ: ৪ ডিসেম্বর ২০২৬</p>
       {policySections.map((section, index) => <section className="privacy-section" key={section.title}>
         <h2><span>{String(index + 1).padStart(2, '0')}</span>{section.title}</h2>
@@ -91,7 +91,6 @@ export default function PrivacyPolicyPage() {
         <p>এই নীতি, আপনার ব্যক্তিগত তথ্য বা তথ্য মুছে ফেলার অনুরোধ সম্পর্কে জানতে লিখুন:</p>
         <a href="mailto:hello@bazarmex.com">hello@bazarmex.com</a>
       </section>
-      <p className="privacy-legal-note">Meta/Facebook App Review-এর Privacy Policy URL এবং Data Deletion Instructions URL হিসেবে প্রকাশিত সাইটের <code>/privacy-policy</code> ঠিকানাটি ব্যবহার করতে পারেন। উদাহরণ: <code>https://www.bazarmex.com/privacy-policy</code>।</p>
     </article>
     <footer className="privacy-footer">© {new Date().getFullYear()} BazarMax · <a href="/login">সাইন ইন</a></footer>
   </main>;

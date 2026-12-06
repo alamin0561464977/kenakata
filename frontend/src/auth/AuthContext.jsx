@@ -51,6 +51,13 @@ export function AuthProvider({ children }) {
           return;
         }
 
+        if (!nextFirebaseUser.emailVerified) {
+          tokenRef.current = null;
+          dispatch(clearSession());
+          setLoading(false);
+          return;
+        }
+
         if (tokenRef.current) {
           setLoading(false);
           return;

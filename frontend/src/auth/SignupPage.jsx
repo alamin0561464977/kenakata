@@ -10,11 +10,13 @@ export default function SignupPage({ onAuthenticated }) {
   const [visible, setVisible] = useState({ password: false, confirmPassword: false });
   const [touched, setTouched] = useState({});
   const [busy, setBusy] = useState(false);
+  const [verificationSent, setVerificationSent] = useState(false);
   const { error, clearError, handleError } = useAuthError();
   const validation = validateSignup(values);
   const visibleErrors = Object.fromEntries(Object.entries(validation).map(([field, message]) => [field, touched[field] ? message : '']));
   const update = (field, value) => {
     setValues((current) => ({ ...current, [field]: value }));
+    setVerificationSent(false);
     clearError();
   };
   const submit = async (event) => {
@@ -22,16 +24,15 @@ export default function SignupPage({ onAuthenticated }) {
     setTouched({ name: true, email: true, password: true, confirmPassword: true });
     if (hasValidationErrors(validation)) return;
     setBusy(true);
-    let session;
     try {
-      session = await signUpWithPassword(values.name.trim(), values.email.trim(), values.password);
+      await signUpWithPassword(values.name.trim(), values.email.trim(), values.password);
+      setVerificationSent(true);
     } catch (reason) {
       handleError(reason);
       return;
     } finally {
       setBusy(false);
     }
-    onAuthenticated(session);
   };
   const socialSignIn = async (provider) => {
     clearError();
@@ -81,8 +82,9 @@ export default function SignupPage({ onAuthenticated }) {
       </label>
       {passwordInput('password', 'পাসওয়ার্ড', 'কমপক্ষে ১০ অক্ষরের পাসওয়ার্ড')}
       {passwordInput('confirmPassword', 'পাসওয়ার্ড নিশ্চিত করুন', 'পাসওয়ার্ডটি আবার লিখুন')}
+      {verificationSent && <p className="auth-reset-success" role="status">আপনার ইমেইলে যাচাইকরণ লিংক পাঠানো হয়েছে। ইমেইল যাচাই করার পর সাইন ইন করুন।</p>}
       <AuthError>{error}</AuthError>
-      <AuthSubmit busy={busy}>অ্যাকাউন্ট তৈরি করুন</AuthSubmit>
+      {!verificationSent && <AuthSubmit busy={busy}>অ্যাকাউন্ট তৈরি করুন</AuthSubmit>}
     </form>
     <SocialSignIn onSignIn={socialSignIn} busy={busy} />
     <p className="auth-switch">আগে থেকেই অ্যাকাউন্ট আছে? <Link to={`/login${window.location.search}`}>সাইন ইন করুন</Link></p>

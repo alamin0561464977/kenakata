@@ -7,7 +7,7 @@ import Order from '../models/Order.js';
 import ProductReview from '../models/ProductReview.js';
 import ProductInterest from '../models/ProductInterest.js';
 import CarouselConfig from '../models/CarouselConfig.js';
-import { requireAdmin } from '../middleware/auth.js';
+import { requireAdmin, requireAuth } from '../middleware/auth.js';
 import { uploadProductImage } from '../services/cloudinary.js';
 import { normalizeProductForWrite } from '../services/productNormalization.js';
 import { DEFAULT_CAROUSEL_SLIDES, normalizeCarouselSlides } from '../services/carouselConfig.js';
@@ -27,7 +27,7 @@ const upload = multer({
   },
 });
 
-router.use(requireAdmin);
+router.use(requireAuth, requireAdmin);
 
 async function productAttributesError(category, attributes = {}) {
   const schema = await CategorySchema.findOne({ category }).lean();

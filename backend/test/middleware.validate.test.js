@@ -36,6 +36,17 @@ test('account contact and password changes require well-formed verification inpu
   }).success, false);
   assert.equal(profileBody.safeParse({ name: 'Sadia' }).success, true);
   assert.equal(profileBody.safeParse({ email: 'new@example.com' }).success, false);
+  assert.equal(profileBody.safeParse({
+    preferences: {
+      searchHistory: ['handmade bag'],
+      likedCategories: ['Lifestyle'],
+      custom: { receivePromotions: false, resultsPerPage: 24 },
+    },
+  }).success, true);
+  assert.equal(profileBody.safeParse({
+    preferences: { searchHistory: Array.from({ length: 51 }, (_, index) => `query-${index}`) },
+  }).success, false);
+  assert.equal(profileBody.safeParse({ preferences: { role: 'admin' } }).success, false);
 });
 
 test('order validation requires bounded quantities and a complete address', () => {
