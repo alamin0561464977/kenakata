@@ -41,6 +41,10 @@ SENDGRID_SMTP_PASS=<sendgrid-api-key>
 EMAIL_FROM=BazarMax <hello@bazarmex.com>
 ```
 
+`ADMIN_EMAIL` সেট না থাকলেও API চালু হবে, তবে admin dashboard ও admin API
+access বন্ধ থাকবে। Admin ব্যবহার করতে Render-এর environment settings-এ
+একটি verified Firebase email হিসেবে `ADMIN_EMAIL` যোগ করুন।
+
 Terminal থেকে random secret তৈরি করতে:
 
 ```bash

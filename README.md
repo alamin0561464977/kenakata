@@ -11,9 +11,10 @@ an explicit loading or error state rather than substituting sample products.
 
 1. Install Node.js 20+ and MongoDB (transactions require a replica set, even a
    single-node local replica set).
-2. Copy `backend/.env.example` to `backend/.env`; set a strong `JWT_SECRET`
-   and `ADMIN_EMAIL` (the single verified Firebase account that receives the
-   administrator role). Backend environment values are loaded from that file.
+2. Copy `backend/.env.example` to `backend/.env`; set a strong `JWT_SECRET`.
+   Set `ADMIN_EMAIL` to the single verified Firebase account that receives the
+   administrator role. If it is unset the API still starts, but admin access
+   stays disabled. Backend environment values are loaded from that file.
    The frontend uses `frontend/.env` for `VITE_API_BASE_URL` (see
    `frontend/.env.example`); `/api` is the default. Add the Firebase web
    configuration values shown in that example, and enable Email/Password and
