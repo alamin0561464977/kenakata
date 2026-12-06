@@ -59,19 +59,30 @@ router.post('/signup/otp/request', validateBody(signupOtpRequestBody), async (re
     const existing = await User.findOne({ $or: [{ firebaseUid: identity.uid }, { email }] });
     if (existing) return res.status(409).json({ error: 'This email is already linked to an account. Sign in instead.' });
 
-    const { code } = await createSignupVerification({
+    const challenge = await createSignupVerification({
       firebaseUid: identity.uid,
       email,
       name: req.body.name,
     });
+    if (!challenge.sent) {
+      return res.json({
+        sent: false,
+        retryAfterSeconds: challenge.retryAfterSeconds,
+        message: 'A verification code was sent recently. Enter that code or wait before requesting another.',
+      });
+    }
     try {
-      await sendVerificationCode(email, code, 'signup-email-verify');
+      await sendVerificationCode(email, challenge.code, 'signup-email-verify');
     } catch (deliveryError) {
       await SignupVerification.deleteOne({ firebaseUid: identity.uid });
       throw deliveryError;
     }
 
-    return res.json({ message: 'A one-time verification code was sent to your email address.' });
+    return res.json({
+      sent: true,
+      retryAfterSeconds: 0,
+      message: 'A one-time verification code was sent to your email address.',
+    });
   } catch (error) {
     return next(error);
   }

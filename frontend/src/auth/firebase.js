@@ -80,7 +80,7 @@ export async function signUpWithPassword(name, email, password) {
     ? currentUser
     : (await createUserWithEmailAndPassword(auth, normalizedEmail, password)).user;
   await updateProfile(firebaseUser, { displayName: name });
-  await requestSignupOtp(firebaseUser, name);
+  return requestSignupOtp(firebaseUser, name);
 }
 
 async function requestSignupOtp(firebaseUser, name) {

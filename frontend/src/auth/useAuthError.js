@@ -24,6 +24,7 @@ const errorMessages = {
 export function authErrorMessage(error) {
   const code = error?.code;
   if (Object.prototype.hasOwnProperty.call(errorMessages, code)) return errorMessages[code];
+  if (error?.response?.status === 429) return 'অনেকবার চেষ্টা করা হয়েছে। কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন।';
 
   const message = String(error?.response?.data?.error || error?.message || '').toLowerCase();
   if (code === 'ERR_NETWORK' || code === 'ECONNABORTED' || message.includes('fetch failed')

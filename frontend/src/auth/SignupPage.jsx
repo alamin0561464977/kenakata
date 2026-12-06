@@ -12,6 +12,7 @@ export default function SignupPage({ onAuthenticated }) {
   const [busy, setBusy] = useState(false);
   const [verificationStep, setVerificationStep] = useState(false);
   const [otp, setOtp] = useState('');
+  const [otpDelivery, setOtpDelivery] = useState(null);
   const [resendSent, setResendSent] = useState(false);
   const { error, clearError, handleError } = useAuthError();
   const validation = validateSignup(values);
@@ -44,7 +45,8 @@ export default function SignupPage({ onAuthenticated }) {
     if (hasValidationErrors(validation)) return;
     setBusy(true);
     try {
-      await signUpWithPassword(values.name.trim(), values.email.trim(), values.password);
+      const delivery = await signUpWithPassword(values.name.trim(), values.email.trim(), values.password);
+      setOtpDelivery(delivery);
       setVerificationStep(true);
     } catch (reason) {
       if (reason?.response?.status === 429 && reason.message?.toLowerCase().includes('wait one minute')) {
@@ -60,8 +62,9 @@ export default function SignupPage({ onAuthenticated }) {
     setResendSent(false);
     setBusy(true);
     try {
-      await resendSignupOtp(values.name.trim());
-      setResendSent(true);
+      const delivery = await resendSignupOtp(values.name.trim());
+      setOtpDelivery(delivery);
+      setResendSent(delivery.sent);
     } catch (reason) {
       handleError(reason);
     } finally {
@@ -102,7 +105,10 @@ export default function SignupPage({ onAuthenticated }) {
     {verificationStep ? <>
       <form className="auth-form" onSubmit={submit} noValidate>
         <p className="auth-otp-instructions" role="status">
-          <strong>{values.email.trim()}</strong> ঠিকানায় একটি যাচাইকরণ কোড পাঠানো হয়েছে। কোডটি ১০ মিনিটের মধ্যে লিখুন।
+          <strong>{values.email.trim()}</strong> ঠিকানায়
+          {otpDelivery?.sent
+            ? ' একটি যাচাইকরণ কোড পাঠানো হয়েছে। কোডটি ১০ মিনিটের মধ্যে লিখুন।'
+            : ` সম্প্রতি কোড পাঠানো হয়েছে। আগের কোডটি লিখুন; ${otpDelivery?.retryAfterSeconds || 1} সেকেন্ড পর নতুন কোড চাইতে পারবেন।`}
         </p>
         <label className="auth-field" htmlFor="signup-otp">
           <span>৬ সংখ্যার ওটিপি কোড</span>

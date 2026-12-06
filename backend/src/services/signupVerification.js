@@ -11,13 +11,19 @@ function hashCode({ firebaseUid, email, code }) {
     .digest('hex');
 }
 
+export function signupResendDelaySeconds(sentAt, now = Date.now()) {
+  return Math.max(0, Math.ceil((resendCooldownMs - (now - new Date(sentAt).getTime())) / 1000));
+}
+
 export async function createSignupVerification({ firebaseUid, email, name }) {
   const now = new Date();
   const previous = await SignupVerification.findOne({ firebaseUid }).select('sentAt').lean();
-  if (previous?.sentAt && now.getTime() - new Date(previous.sentAt).getTime() < resendCooldownMs) {
-    const error = new Error('Wait one minute before requesting another verification code.');
-    error.status = 429;
-    throw error;
+  const retryAfterSeconds = previous?.sentAt ? signupResendDelaySeconds(previous.sentAt, now.getTime()) : 0;
+  if (retryAfterSeconds > 0) {
+    return {
+      sent: false,
+      retryAfterSeconds,
+    };
   }
 
   const code = String(randomInt(100000, 1000000));
@@ -35,7 +41,7 @@ export async function createSignupVerification({ firebaseUid, email, name }) {
     },
     { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true, strict: 'throw' },
   );
-  return { code };
+  return { code, sent: true, retryAfterSeconds: 0 };
 }
 
 export async function consumeSignupVerification({ firebaseUid, email, code }) {
