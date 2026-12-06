@@ -18,6 +18,7 @@ const errorMessages = {
   'auth/unauthorized-domain': 'এই ওয়েবসাইটের ডোমেইন Firebase-এ অনুমোদিত নয়।',
   'auth/network-request-failed': 'ইন্টারনেট সংযোগে সমস্যা হয়েছে। সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।',
   'auth/too-many-requests': 'অনেকবার চেষ্টা করা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।',
+  'signup/invalid-otp': 'ইমেইলে পাঠানো ৬ সংখ্যার কোডটি লিখুন।',
 };
 
 export function authErrorMessage(error) {
@@ -31,6 +32,13 @@ export function authErrorMessage(error) {
   }
   if (message.includes('already linked') || message.includes('already exists') || message.includes('duplicate')) {
     return 'এই ইমেইল দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট আছে। সাইন ইন করুন।';
+  }
+  if (message.includes('verification code is invalid') || message.includes('code is invalid or expired')) {
+    return 'কোডটি সঠিক নয় অথবা মেয়াদ শেষ হয়েছে। নতুন কোড নিয়ে আবার চেষ্টা করুন।';
+  }
+  if (message.includes('wait one minute')) return 'নতুন কোড চাওয়ার আগে এক মিনিট অপেক্ষা করুন।';
+  if (message.includes('smtp_host') || message.includes('send email')) {
+    return 'ইমেইল কোড পাঠানো যাচ্ছে না। কিছুক্ষণ পর আবার চেষ্টা করুন বা সহায়তায় যোগাযোগ করুন।';
   }
   if (message.includes('verified email') || message.includes('verify your email')) return 'এই সাইন-ইন পদ্ধতি ব্যবহার করতে আগে ইমেইল যাচাই করুন।';
   if (message.includes('email or password is incorrect')) return 'ইমেইল অথবা পাসওয়ার্ড সঠিক নয়।';

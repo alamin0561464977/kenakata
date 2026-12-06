@@ -39,3 +39,7 @@ export function firebaseProjectId(serviceAccountJson, environment = process.env)
 export async function verifyFirebaseIdToken(idToken) {
   return firebaseAdminAuth().verifyIdToken(idToken, true);
 }
+
+export async function markFirebaseEmailVerified(uid) {
+  return firebaseAdminAuth().updateUser(uid, { emailVerified: true });
+}

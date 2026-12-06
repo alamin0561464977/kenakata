@@ -34,10 +34,10 @@ FIREBASE_SERVICE_ACCOUNT_JSON=<service-account JSON অথবা ADC configure �
 CLOUDINARY_CLOUD_NAME=<cloudinary-cloud-name>
 CLOUDINARY_API_KEY=<cloudinary-api-key>
 CLOUDINARY_API_SECRET=<cloudinary-api-secret>
-SMTP_HOST=<smtp-host>
+SENDGRID_SMTP_HOST=smtp.sendgrid.net
 SMTP_PORT=587
-SMTP_USER=<smtp-user>
-SMTP_PASS=<smtp-password>
+SENDGRID_SMTP_USER=apikey
+SENDGRID_SMTP_PASS=<sendgrid-api-key>
 EMAIL_FROM=BazarMax <hello@bazarmex.com>
 ```
 
@@ -138,7 +138,9 @@ Netlify ব্যবহার করলে একই root directory, build comma
 6. Deploy করুন।
 7. Vercel project settings থেকে `example.com` ও `www.example.com` domain যোগ করুন।
 
-Firebase Console-এ Email/Password sign-in এবং email verification চালু রাখুন।
+Firebase Console-এ Email/Password sign-in চালু রাখুন। নতুন password-based
+account-এর জন্য backend SMTP দিয়ে ছয় সংখ্যার OTP পাঠায়; Firebase verification
+link পাঠানো হয় না।
 `ADMIN_EMAIL`-এর Firebase account-এ email verification সম্পন্ন করতে হবে; সেই
 ঠিকানার verified session থেকেই Admin Dashboard ও admin API ব্যবহার করা যাবে।
 

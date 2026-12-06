@@ -3,17 +3,17 @@ import nodemailer from 'nodemailer';
 let transporter;
 
 function getTransporter() {
-  if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) {
-    const error = new Error('SMTP_HOST, SMTP_USER and SMTP_PASS must be configured to send email.');
+  if (!process.env.SENDGRID_SMTP_HOST || !process.env.SENDGRID_SMTP_USER || !process.env.SENDGRID_SMTP_PASS) {
+    const error = new Error('SENDGRID_SMTP_HOST, SENDGRID_SMTP_USER and SENDGRID_SMTP_PASS must be configured to send email.');
     error.status = 503;
     throw error;
   }
   if (!transporter) {
     transporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
+      host: process.env.SENDGRID_SMTP_HOST,
       port: Number(process.env.SMTP_PORT || 587),
       secure: Number(process.env.SMTP_PORT || 587) === 465,
-      auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+      auth: { user: process.env.SENDGRID_SMTP_USER, pass: process.env.SENDGRID_SMTP_PASS },
     });
   }
   return transporter;
@@ -38,8 +38,13 @@ export async function sendWelcomeEmail(email, name) {
 }
 
 export async function sendVerificationCode(email, code, purpose) {
-  const subject = purpose === 'password-reset' ? 'Reset your BazarMax password' : 'Verify your BazarMax account';
-  const action = purpose === 'password-reset' ? 'reset your password' : 'verify your contact details';
+  const isSignup = purpose === 'signup-email-verify';
+  const subject = purpose === 'password-reset'
+    ? 'Reset your BazarMax password'
+    : isSignup ? 'Your BazarMax sign-up code' : 'Verify your BazarMax account';
+  const action = purpose === 'password-reset'
+    ? 'reset your password'
+    : isSignup ? 'complete your account registration' : 'verify your contact details';
   await getTransporter().sendMail({
     from: process.env.EMAIL_FROM || 'BazarMax <no-reply@bazarmex.com>',
     to: email,

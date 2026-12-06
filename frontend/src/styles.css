@@ -6718,6 +6718,22 @@ img {
   line-height: 1.6;
 }
 
+.auth-otp-instructions {
+  margin: 0;
+  border: 1px solid #e8ebdf;
+  border-radius: 9px;
+  padding: 12px;
+  background: #f8faf2;
+  color: #626b61;
+  font-size: 12px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+
+.auth-otp-instructions strong {
+  color: #303832;
+}
+
 .auth-forgot-link {
   display: block;
   margin: 11px 0 0 auto;

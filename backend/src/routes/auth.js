@@ -4,12 +4,14 @@ import jwt from 'jsonwebtoken';
 import multer from 'multer';
 import { randomBytes, randomUUID } from 'node:crypto';
 import User from '../models/User.js';
+import SignupVerification from '../models/SignupVerification.js';
 import UserVerification from '../models/UserVerification.js';
 import WalletTransaction from '../models/WalletTransaction.js';
 import { requireAuth } from '../middleware/auth.js';
 import {
   validateBody, loginBody, profileBody, contactChangeBody,
   contactVerifyBody, passwordResetRequestBody, passwordResetCompleteBody, firebaseAuthBody,
+  signupOtpRequestBody, signupOtpVerifyBody,
 } from '../middleware/validate.js';
 import { sendVerificationCode } from '../services/email.js';
 import { sendVerificationSms } from '../services/sms.js';
@@ -18,7 +20,8 @@ import {
   normalizeBangladeshPhone,
 } from '../services/userVerification.js';
 import { uploadUserAvatar } from '../services/cloudinary.js';
-import { verifyFirebaseIdToken } from '../services/firebaseAuth.js';
+import { markFirebaseEmailVerified, verifyFirebaseIdToken } from '../services/firebaseAuth.js';
+import { consumeSignupVerification, createSignupVerification } from '../services/signupVerification.js';
 import { roleForEmail } from '../services/userRole.js';
 
 const router = Router();
@@ -44,7 +47,70 @@ function generatedUsername() {
 }
 
 router.post('/register', (_req, res) => {
-  return res.status(410).json({ error: 'Create accounts through Firebase and verify the email address before signing in.' });
+  return res.status(410).json({ error: 'Create accounts through Firebase and verify the emailed code before signing in.' });
+});
+
+router.post('/signup/otp/request', validateBody(signupOtpRequestBody), async (req, res, next) => {
+  try {
+    const identity = await verifyFirebaseIdToken(req.body.idToken);
+    const email = identity.email?.toLowerCase().trim();
+    if (!email || !identity.uid) return res.status(400).json({ error: 'A valid Firebase email account is required.' });
+
+    const existing = await User.findOne({ $or: [{ firebaseUid: identity.uid }, { email }] });
+    if (existing) return res.status(409).json({ error: 'This email is already linked to an account. Sign in instead.' });
+
+    const { code } = await createSignupVerification({
+      firebaseUid: identity.uid,
+      email,
+      name: req.body.name,
+    });
+    try {
+      await sendVerificationCode(email, code, 'signup-email-verify');
+    } catch (deliveryError) {
+      await SignupVerification.deleteOne({ firebaseUid: identity.uid });
+      throw deliveryError;
+    }
+
+    return res.json({ message: 'A one-time verification code was sent to your email address.' });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/signup/otp/verify', validateBody(signupOtpVerifyBody), async (req, res, next) => {
+  try {
+    const identity = await verifyFirebaseIdToken(req.body.idToken);
+    const email = identity.email?.toLowerCase().trim();
+    if (!email || !identity.uid) return res.status(400).json({ error: 'A valid Firebase email account is required.' });
+
+    let user = await User.findOne({ firebaseUid: identity.uid }).select('+firebaseUid');
+    if (user?.emailVerified && user.email.toLowerCase() === email) {
+      return res.json({ token: issueToken(user), user: publicUser(user) });
+    }
+
+    const profile = await consumeSignupVerification({
+      firebaseUid: identity.uid,
+      email,
+      code: req.body.code,
+    });
+    await markFirebaseEmailVerified(identity.uid);
+    const passwordHash = await bcrypt.hash(randomBytes(32).toString('hex'), 12);
+    user = await User.create({
+      name: profile.name,
+      username: generatedUsername(),
+      email,
+      emailVerified: true,
+      avatarUrl: identity.picture || '',
+      firebaseUid: identity.uid,
+      passwordHash,
+      role: roleForEmail(email),
+      lastLoginAt: new Date(),
+    });
+
+    return res.json({ token: issueToken(user), user: publicUser(user) });
+  } catch (error) {
+    return next(error);
+  }
 });
 
 router.post('/firebase', validateBody(firebaseAuthBody), async (req, res, next) => {

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AuthError, AuthLayout, AuthSubmit, AuthTitle, PasswordInput, SocialSignIn } from './AuthLayout';
 import { hasValidationErrors, validateSignup } from './validation';
-import { signInWithSocialProvider, signUpWithPassword } from './firebase';
+import { resendSignupOtp, signInWithSocialProvider, signUpWithPassword, verifySignupOtp } from './firebase';
 import useAuthError from './useAuthError';
 
 export default function SignupPage({ onAuthenticated }) {
@@ -10,26 +10,60 @@ export default function SignupPage({ onAuthenticated }) {
   const [visible, setVisible] = useState({ password: false, confirmPassword: false });
   const [touched, setTouched] = useState({});
   const [busy, setBusy] = useState(false);
-  const [verificationSent, setVerificationSent] = useState(false);
+  const [verificationStep, setVerificationStep] = useState(false);
+  const [otp, setOtp] = useState('');
+  const [resendSent, setResendSent] = useState(false);
   const { error, clearError, handleError } = useAuthError();
   const validation = validateSignup(values);
   const visibleErrors = Object.fromEntries(Object.entries(validation).map(([field, message]) => [field, touched[field] ? message : '']));
   const update = (field, value) => {
     setValues((current) => ({ ...current, [field]: value }));
-    setVerificationSent(false);
     clearError();
   };
   const submit = async (event) => {
     event.preventDefault();
+    clearError();
+    if (verificationStep) {
+      if (!/^\d{6}$/.test(otp)) {
+        handleError({ code: 'signup/invalid-otp' });
+        return;
+      }
+      setBusy(true);
+      try {
+        const session = await verifySignupOtp(otp);
+        onAuthenticated(session);
+      } catch (reason) {
+        handleError(reason);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
     setTouched({ name: true, email: true, password: true, confirmPassword: true });
     if (hasValidationErrors(validation)) return;
     setBusy(true);
     try {
       await signUpWithPassword(values.name.trim(), values.email.trim(), values.password);
-      setVerificationSent(true);
+      setVerificationStep(true);
+    } catch (reason) {
+      if (reason?.response?.status === 429 && reason.message?.toLowerCase().includes('wait one minute')) {
+        setVerificationStep(true);
+      }
+      handleError(reason);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const resendCode = async () => {
+    clearError();
+    setResendSent(false);
+    setBusy(true);
+    try {
+      await resendSignupOtp(values.name.trim());
+      setResendSent(true);
     } catch (reason) {
       handleError(reason);
-      return;
     } finally {
       setBusy(false);
     }
@@ -59,34 +93,56 @@ export default function SignupPage({ onAuthenticated }) {
     autoComplete="new-password" />;
 
   return <AuthLayout page="signup">
-    <AuthTitle eyebrow="BazarMax-এ যোগ দিন" title="নতুন অ্যাকাউন্ট তৈরি করুন"
-      description="সহজে অর্ডার করুন, পছন্দের পণ্য সংরক্ষণ করুন এবং অর্ডারের আপডেট পান।" />
-    <form className="auth-form" onSubmit={submit} noValidate>
-      <label className="auth-field" htmlFor="signup-name">
-        <span>আপনার পূর্ণ নাম</span>
-        <input id="signup-name" name="name" type="text" value={values.name}
-          onChange={(event) => update('name', event.target.value)}
-          onBlur={() => setTouched((current) => ({ ...current, name: true }))}
-          placeholder="আপনার নাম লিখুন" autoComplete="name" maxLength={100} aria-invalid={Boolean(visibleErrors.name)}
-          aria-describedby={visibleErrors.name ? 'signup-name-error' : undefined} />
-        {visibleErrors.name && <small className="auth-field-error" id="signup-name-error" role="alert">{visibleErrors.name}</small>}
-      </label>
-      <label className="auth-field" htmlFor="signup-email">
-        <span>ইমেইল ঠিকানা</span>
-        <input id="signup-email" name="email" type="email" value={values.email}
-          onChange={(event) => update('email', event.target.value)}
-          onBlur={() => setTouched((current) => ({ ...current, email: true }))}
-          placeholder="আপনার ইমেইল লিখুন" autoComplete="email" maxLength={254} aria-invalid={Boolean(visibleErrors.email)}
-          aria-describedby={visibleErrors.email ? 'signup-email-error' : undefined} />
-        {visibleErrors.email && <small className="auth-field-error" id="signup-email-error" role="alert">{visibleErrors.email}</small>}
-      </label>
-      {passwordInput('password', 'পাসওয়ার্ড', 'কমপক্ষে ১০ অক্ষরের পাসওয়ার্ড')}
-      {passwordInput('confirmPassword', 'পাসওয়ার্ড নিশ্চিত করুন', 'পাসওয়ার্ডটি আবার লিখুন')}
-      {verificationSent && <p className="auth-reset-success" role="status">আপনার ইমেইলে যাচাইকরণ লিংক পাঠানো হয়েছে। ইমেইল যাচাই করার পর সাইন ইন করুন।</p>}
-      <AuthError>{error}</AuthError>
-      {!verificationSent && <AuthSubmit busy={busy}>অ্যাকাউন্ট তৈরি করুন</AuthSubmit>}
-    </form>
-    <SocialSignIn onSignIn={socialSignIn} busy={busy} />
-    <p className="auth-switch">আগে থেকেই অ্যাকাউন্ট আছে? <Link to={`/login${window.location.search}`}>সাইন ইন করুন</Link></p>
+    <AuthTitle
+      eyebrow={verificationStep ? 'ইমেইল যাচাই করুন' : 'BazarMax-এ যোগ দিন'}
+      title={verificationStep ? 'ওটিপি কোড লিখুন' : 'নতুন অ্যাকাউন্ট তৈরি করুন'}
+      description={verificationStep
+        ? 'আপনার ইমেইলে পাঠানো ৬ সংখ্যার কোডটি লিখে অ্যাকাউন্ট নিশ্চিত করুন।'
+        : 'সহজে অর্ডার করুন, পছন্দের পণ্য সংরক্ষণ করুন এবং অর্ডারের আপডেট পান।'} />
+    {verificationStep ? <>
+      <form className="auth-form" onSubmit={submit} noValidate>
+        <p className="auth-otp-instructions" role="status">
+          <strong>{values.email.trim()}</strong> ঠিকানায় একটি যাচাইকরণ কোড পাঠানো হয়েছে। কোডটি ১০ মিনিটের মধ্যে লিখুন।
+        </p>
+        <label className="auth-field" htmlFor="signup-otp">
+          <span>৬ সংখ্যার ওটিপি কোড</span>
+          <input id="signup-otp" name="otp" type="text" value={otp}
+            onChange={(event) => { setOtp(event.target.value.replace(/\D/g, '').slice(0, 6)); clearError(); }}
+            placeholder="••••••" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+            pattern="[0-9]{6}" aria-label="৬ সংখ্যার ইমেইল যাচাইকরণ কোড" />
+        </label>
+        <AuthError>{error}</AuthError>
+        <AuthSubmit busy={busy}>ইমেইল নিশ্চিত করুন</AuthSubmit>
+      </form>
+      <button className="auth-forgot-link" type="button" onClick={resendCode} disabled={busy}>কোড পাননি? আবার পাঠান</button>
+      {resendSent && <p className="auth-reset-success" role="status">নতুন যাচাইকরণ কোড আপনার ইমেইলে পাঠানো হয়েছে।</p>}
+    </> : <>
+      <form className="auth-form" onSubmit={submit} noValidate>
+        <label className="auth-field" htmlFor="signup-name">
+          <span>আপনার পূর্ণ নাম</span>
+          <input id="signup-name" name="name" type="text" value={values.name}
+            onChange={(event) => update('name', event.target.value)}
+            onBlur={() => setTouched((current) => ({ ...current, name: true }))}
+            placeholder="আপনার নাম লিখুন" autoComplete="name" maxLength={100} aria-invalid={Boolean(visibleErrors.name)}
+            aria-describedby={visibleErrors.name ? 'signup-name-error' : undefined} />
+          {visibleErrors.name && <small className="auth-field-error" id="signup-name-error" role="alert">{visibleErrors.name}</small>}
+        </label>
+        <label className="auth-field" htmlFor="signup-email">
+          <span>ইমেইল ঠিকানা</span>
+          <input id="signup-email" name="email" type="email" value={values.email}
+            onChange={(event) => update('email', event.target.value)}
+            onBlur={() => setTouched((current) => ({ ...current, email: true }))}
+            placeholder="আপনার ইমেইল লিখুন" autoComplete="email" maxLength={254} aria-invalid={Boolean(visibleErrors.email)}
+            aria-describedby={visibleErrors.email ? 'signup-email-error' : undefined} />
+          {visibleErrors.email && <small className="auth-field-error" id="signup-email-error" role="alert">{visibleErrors.email}</small>}
+        </label>
+        {passwordInput('password', 'পাসওয়ার্ড', 'কমপক্ষে ১০ অক্ষরের পাসওয়ার্ড')}
+        {passwordInput('confirmPassword', 'পাসওয়ার্ড নিশ্চিত করুন', 'পাসওয়ার্ডটি আবার লিখুন')}
+        <AuthError>{error}</AuthError>
+        <AuthSubmit busy={busy}>অ্যাকাউন্ট তৈরি করুন</AuthSubmit>
+      </form>
+      <SocialSignIn onSignIn={socialSignIn} busy={busy} />
+      <p className="auth-switch">আগে থেকেই অ্যাকাউন্ট আছে? <Link to={`/login${window.location.search}`}>সাইন ইন করুন</Link></p>
+    </>}
   </AuthLayout>;
 }

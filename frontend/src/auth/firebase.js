@@ -7,9 +7,9 @@ import {
   signInWithPopup,
   signOut,
   createUserWithEmailAndPassword,
-  sendEmailVerification,
   sendPasswordResetEmail,
   updateProfile,
+  reload,
 } from 'firebase/auth';
 import { apiRequest } from '../api';
 
@@ -72,13 +72,45 @@ export async function signInWithPassword(email, password) {
 
 export async function signUpWithPassword(name, email, password) {
   const auth = getFirebaseAuth();
-  const credential = await createUserWithEmailAndPassword(auth, email, password);
-  try {
-    await updateProfile(credential.user, { displayName: name });
-    await sendEmailVerification(credential.user);
-  } finally {
-    await signOut(auth);
+  const normalizedEmail = email.trim().toLowerCase();
+  const currentUser = auth.currentUser;
+  const firebaseUser = currentUser
+    && currentUser.email?.toLowerCase() === normalizedEmail
+    && !currentUser.emailVerified
+    ? currentUser
+    : (await createUserWithEmailAndPassword(auth, normalizedEmail, password)).user;
+  await updateProfile(firebaseUser, { displayName: name });
+  await requestSignupOtp(firebaseUser, name);
+}
+
+async function requestSignupOtp(firebaseUser, name) {
+  const idToken = await firebaseUser.getIdToken(true);
+  return apiRequest('/auth/signup/otp/request', {
+    method: 'POST',
+    body: JSON.stringify({ idToken, name }),
+  });
+}
+
+export async function resendSignupOtp(name) {
+  const firebaseUser = getFirebaseAuth().currentUser;
+  if (!firebaseUser || firebaseUser.emailVerified) {
+    throw new Error('আপনার নিবন্ধনের জন্য সক্রিয় Firebase সেশন পাওয়া যায়নি। আবার সাইন আপ করুন।');
   }
+  await updateProfile(firebaseUser, { displayName: name });
+  return requestSignupOtp(firebaseUser, name);
+}
+
+export async function verifySignupOtp(code) {
+  const firebaseUser = getFirebaseAuth().currentUser;
+  if (!firebaseUser) throw new Error('আপনার নিবন্ধনের Firebase সেশন শেষ হয়েছে। আবার সাইন আপ করুন।');
+  const idToken = await firebaseUser.getIdToken();
+  const session = await apiRequest('/auth/signup/otp/verify', {
+    method: 'POST',
+    body: JSON.stringify({ idToken, code }),
+  });
+  await reload(firebaseUser);
+  await firebaseUser.getIdToken(true);
+  return session;
 }
 
 export async function signInWithSocialProvider(providerName) {

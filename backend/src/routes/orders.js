@@ -210,7 +210,7 @@ function safeHashEqual(actual, expected) {
 }
 
 function smtpConfigured() {
-  return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+  return Boolean(process.env.SENDGRID_SMTP_HOST && process.env.SENDGRID_SMTP_USER && process.env.SENDGRID_SMTP_PASS);
 }
 
 export default router;
