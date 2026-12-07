@@ -49,12 +49,22 @@ test('SendGrid rejection surfaces an actionable sender and API-key error', async
   process.env.SENDGRID_API_KEY = 'test-api-key';
   delete process.env.SENDGRID_SMTP_PASS;
   process.env.EMAIL_FROM = 'no-reply@example.com';
-  global.fetch = async () => ({ ok: false, status: 403 });
+  global.fetch = async () => ({
+    ok: false,
+    status: 403,
+    json: async () => ({
+      errors: [{ message: 'Sender customer@example.com is not verified; key test-api-key.' }],
+    }),
+  });
 
   try {
     await assert.rejects(
       sendVerificationCode('customer@example.com', '123456', 'signup-email-verify'),
-      (error) => error.status === 503 && error.message.includes('verified EMAIL_FROM sender identity'),
+      (error) => error.status === 503
+        && error.message.includes('Sender [email] is not verified; key [redacted].')
+        && !error.message.includes('customer@example.com')
+        && !error.message.includes('test-api-key')
+        && error.message.includes('verified EMAIL_FROM sender identity'),
     );
   } finally {
     global.fetch = originalFetch;

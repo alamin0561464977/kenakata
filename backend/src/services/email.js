@@ -53,7 +53,23 @@ async function sendEmail({ to, subject, text }) {
   }
 
   if (!response.ok) {
-    const error = new Error(`SendGrid rejected the email (HTTP ${response.status}). Verify SENDGRID_API_KEY Mail Send permission and the verified EMAIL_FROM sender identity.`);
+    let messages = [];
+    try {
+      const payload = await response.json();
+      if (Array.isArray(payload.errors)) {
+        messages = payload.errors
+          .map((entry) => (typeof entry?.message === 'string' ? entry.message : ''))
+          .filter(Boolean);
+      }
+    } catch (cause) {
+      console.error(`Could not parse SendGrid error response (HTTP ${response.status}):`, cause.name);
+    }
+    const details = messages.join('; ')
+      .replaceAll(apiKey, '[redacted]')
+      .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email]')
+      .slice(0, 500);
+    console.error('SendGrid rejected email:', { status: response.status, details });
+    const error = new Error(`SendGrid rejected the email (HTTP ${response.status})${details ? `: ${details}` : ''}. Verify SENDGRID_API_KEY Mail Send permission and the verified EMAIL_FROM sender identity.`);
     error.status = 503;
     throw error;
   }
