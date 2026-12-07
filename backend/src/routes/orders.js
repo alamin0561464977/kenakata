@@ -7,7 +7,7 @@ import User from '../models/User.js';
 import WalletTransaction from '../models/WalletTransaction.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { drawCashback, hashOtp } from '../services/rewards.js';
-import { sendDeliveryOtp, sendOrderConfirmation, sendDeliveryThankYou } from '../services/email.js';
+import { isEmailConfigured, sendDeliveryOtp, sendOrderConfirmation, sendDeliveryThankYou } from '../services/email.js';
 import { validateBody, orderBody, deliveryOtpBody } from '../middleware/validate.js';
 
 const router = Router();
@@ -67,7 +67,7 @@ router.post('/', requireAuth, validateBody(orderBody), async (req, res, next) =>
       await session.endSession();
     }
     const customer = await User.findById(req.auth.sub).select('email name');
-    if (customer?.email && smtpConfigured()) {
+    if (customer?.email && isEmailConfigured()) {
       try {
         await sendDeliveryOtp(customer.email, order.code, otp);
       } catch (emailError) {
@@ -176,7 +176,7 @@ router.post('/:code/verify-delivery', requireAuth, requireAdmin, validateBody(de
     if (response.status === 200) {
       try {
         const customer = await User.findById(response.body.order.user).select('email');
-        if (customer?.email && smtpConfigured()) {
+        if (customer?.email && isEmailConfigured()) {
           await sendDeliveryThankYou(customer.email, response.body.order.code, response.body.cashback);
         }
       } catch (emailError) {
@@ -207,10 +207,6 @@ function safeHashEqual(actual, expected) {
   const first = Buffer.from(actual, 'hex');
   const second = Buffer.from(expected, 'hex');
   return first.length === second.length && crypto.timingSafeEqual(first, second);
-}
-
-function smtpConfigured() {
-  return Boolean(process.env.SENDGRID_SMTP_HOST && process.env.SENDGRID_SMTP_USER && process.env.SENDGRID_SMTP_PASS);
 }
 
 export default router;

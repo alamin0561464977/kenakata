@@ -5,9 +5,8 @@ import { validateEnvironment } from '../src/config/env.js';
 const requiredEnvironment = {
   MONGODB_URI: 'mongodb://127.0.0.1:27017/kenakata',
   JWT_SECRET: 'a'.repeat(32),
-  SENDGRID_SMTP_HOST: 'smtp.sendgrid.net',
-  SENDGRID_SMTP_USER: 'apikey',
-  SENDGRID_SMTP_PASS: 'sendgrid-test-key',
+  SENDGRID_API_KEY: 'sendgrid-test-key',
+  EMAIL_FROM: 'BazarMax <no-reply@example.com>',
 };
 
 test('environment validation allows deployment without admin access configured', () => {
@@ -22,8 +21,9 @@ test('environment validation allows deployment without admin access configured',
   }), /ADMIN_EMAIL must be a valid email address/);
 });
 
-test('environment validation still requires SMTP configuration', () => {
+test('environment validation requires a SendGrid API key', () => {
   const environment = { ...requiredEnvironment };
-  delete environment.SENDGRID_SMTP_PASS;
-  assert.throws(() => validateEnvironment(environment), /SENDGRID_SMTP_PASS must be configured/);
+  delete environment.SENDGRID_API_KEY;
+  assert.throws(() => validateEnvironment(environment), /SENDGRID_API_KEY must be configured/);
+  assert.doesNotThrow(() => validateEnvironment({ ...environment, SENDGRID_SMTP_PASS: 'legacy-test-key' }));
 });

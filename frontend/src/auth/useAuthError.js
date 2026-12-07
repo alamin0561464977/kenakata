@@ -41,6 +41,9 @@ export function authErrorMessage(error) {
   if (message.includes('smtp_host') || message.includes('send email')) {
     return 'ইমেইল কোড পাঠানো যাচ্ছে না। কিছুক্ষণ পর আবার চেষ্টা করুন বা সহায়তায় যোগাযোগ করুন।';
   }
+  if (message.includes('sendgrid')) {
+    return 'ইমেইল পাঠানো যায়নি। SendGrid API key-এর Mail Send অনুমতি এবং যাচাইকৃত sender email পরীক্ষা করুন।';
+  }
   if (message.includes('verified email') || message.includes('verify your email')) return 'এই সাইন-ইন পদ্ধতি ব্যবহার করতে আগে ইমেইল যাচাই করুন।';
   if (message.includes('email or password is incorrect')) return 'ইমেইল অথবা পাসওয়ার্ড সঠিক নয়।';
   return 'দুঃখিত, সাময়িক সমস্যা হয়েছে। আবার চেষ্টা করুন।';

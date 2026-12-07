@@ -10,7 +10,7 @@
 | Backend | Render free web service | Render paid web service বা Railway |
 | Database | MongoDB Atlas free tier | MongoDB Atlas M10 বা তার বেশি |
 | Images | Cloudinary free tier | Cloudinary paid tier |
-| Email | Mailgun/SendGrid free tier | কোনো SMTP provider |
+| Email | SendGrid free tier | SendGrid |
 | Docker server | মাসে $5–$10 VPS | Managed VPS বা dedicated server |
 
 Frontend ও Backend আলাদা রাখলে স্বতন্ত্রভাবে scale করা সহজ। MongoDB অবশ্যই replica set বা MongoDB Atlas-এ থাকতে হবে, কারণ stock reservation ও delivery reward-এর জন্য MongoDB transaction প্রয়োজন।
@@ -34,12 +34,15 @@ FIREBASE_SERVICE_ACCOUNT_JSON=<service-account JSON অথবা ADC configure �
 CLOUDINARY_CLOUD_NAME=<cloudinary-cloud-name>
 CLOUDINARY_API_KEY=<cloudinary-api-key>
 CLOUDINARY_API_SECRET=<cloudinary-api-secret>
-SENDGRID_SMTP_HOST=smtp.sendgrid.net
-SMTP_PORT=587
-SENDGRID_SMTP_USER=apikey
-SENDGRID_SMTP_PASS=<sendgrid-api-key>
-EMAIL_FROM=BazarMax <hello@bazarmex.com>
+SENDGRID_API_KEY=<sendgrid-api-key-with-mail-send-permission>
+EMAIL_FROM=<verified-sendgrid-sender-address>
 ```
+
+The API sends mail through SendGrid's HTTPS endpoint, avoiding SMTP connection
+timeouts. Verify the `EMAIL_FROM` address with SendGrid (Single Sender
+Verification or Domain Authentication) and give the API key Mail Send access.
+The existing `SENDGRID_SMTP_PASS` key is accepted during migration, but
+`SENDGRID_API_KEY` is the recommended name.
 
 `ADMIN_EMAIL` সেট না থাকলেও API চালু হবে, তবে admin dashboard ও admin API
 access বন্ধ থাকবে। Admin ব্যবহার করতে Render-এর environment settings-এ
@@ -143,7 +146,7 @@ Netlify ব্যবহার করলে একই root directory, build comma
 7. Vercel project settings থেকে `example.com` ও `www.example.com` domain যোগ করুন।
 
 Firebase Console-এ Email/Password sign-in চালু রাখুন। নতুন password-based
-account-এর জন্য backend SMTP দিয়ে ছয় সংখ্যার OTP পাঠায়; Firebase verification
+account-এর জন্য backend SendGrid API দিয়ে ছয় সংখ্যার OTP পাঠায়; Firebase verification
 link পাঠানো হয় না।
 `ADMIN_EMAIL`-এর Firebase account-এ email verification সম্পন্ন করতে হবে; সেই
 ঠিকানার verified session থেকেই Admin Dashboard ও admin API ব্যবহার করা যাবে।
@@ -227,6 +230,6 @@ curl -f https://api.example.com/api/health
 - MongoDB URI production database দেখাচ্ছে।
 - MongoDB replica-set transaction কাজ করছে।
 - Cloudinary credentials দিয়ে image upload কাজ করছে।
-- SMTP credentials দিয়ে registration, order ও delivery email কাজ করছে।
+- SendGrid API key ও verified sender দিয়ে registration, order ও delivery email কাজ করছে।
 - Frontend build-এ `http://` API URL নেই।
-- Placeholder JWT, admin key, database, Cloudinary ও SMTP values replace করা হয়েছে।
+- Placeholder JWT, database, Cloudinary ও SendGrid values replace করা হয়েছে।

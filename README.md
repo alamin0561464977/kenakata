@@ -18,9 +18,9 @@ an explicit loading or error state rather than substituting sample products.
    The frontend uses `frontend/.env` for `VITE_API_BASE_URL` (see
    `frontend/.env.example`); `/api` is the default. Add the Firebase web
    configuration values shown in that example, and enable Email/Password and
-   Google providers in the Firebase console. Configure SMTP for sign-up OTP
-   delivery; password-based accounts are verified by a six-digit email code,
-   not a Firebase verification link. The API also needs
+   Google providers in the Firebase console. Configure SendGrid's HTTPS API and
+   a verified sender address for sign-up OTP delivery; password-based accounts
+   are verified by a six-digit email code, not a Firebase verification link. The API also needs
    Firebase Admin credentials via Application Default Credentials or the
    `FIREBASE_SERVICE_ACCOUNT_JSON` environment variable. Set
    `FIREBASE_PROJECT_ID` when the deployment host does not expose a project ID
@@ -43,7 +43,7 @@ an explicit loading or error state rather than substituting sample products.
   `ADMIN_EMAIL`; customer routes require a bearer JWT.
 - `backend/src/middleware/validate.js`: strict Zod request-body schemas.
 - `backend/src/services/`: Cloudinary image pipeline, transactional delivery
-  rewards and SMTP mail.
+  rewards and SendGrid email.
 
 All server-side uploads pass through Cloudinary transformations
 (`f_webp,q_auto`) before the resulting secure URL is saved. Configure and test
@@ -63,7 +63,7 @@ detail views are aggregated for product-interest analytics.
 
 The `/account` dashboard supports profile and avatar updates, contact changes
 verified through one-time codes, and email-verified password resets. Configure
-SMTP settings to send sign-up, contact verification and reset codes. Phone verification
+SendGrid API settings to send sign-up, contact verification and reset codes. Phone verification
 requires Twilio credentials (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and
 `TWILIO_PHONE_NUMBER`); contact changes are not applied if message delivery
 fails. Verification codes expire after ten minutes, have a resend cooldown,
