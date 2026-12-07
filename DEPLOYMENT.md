@@ -41,8 +41,16 @@ EMAIL_FROM=<verified-sendgrid-sender-address>
 The API sends mail through SendGrid's HTTPS endpoint, avoiding SMTP connection
 timeouts. Verify the `EMAIL_FROM` address with SendGrid (Single Sender
 Verification or Domain Authentication) and give the API key Mail Send access.
+Set `PUBLIC_SITE_URL` to the public frontend origin; OTP emails load their
+branding image from `<PUBLIC_SITE_URL>/logo.svg`.
 The existing `SENDGRID_SMTP_PASS` key is accepted during migration, but
 `SENDGRID_API_KEY` is the recommended name.
+
+To replace the BazarMax logo throughout the website, overwrite
+`frontend/public/logo.svg` with your own SVG logo and redeploy. The same file is
+used by the navigation, authentication pages, privacy page, favicon, and OTP
+emails. For email images to load, `PUBLIC_SITE_URL` must be publicly reachable
+over HTTPS.
 
 `ADMIN_EMAIL` সেট না থাকলেও API চালু হবে, তবে admin dashboard ও admin API
 access বন্ধ থাকবে। Admin ব্যবহার করতে Render-এর environment settings-এ
@@ -146,8 +154,9 @@ Netlify ব্যবহার করলে একই root directory, build comma
 7. Vercel project settings থেকে `example.com` ও `www.example.com` domain যোগ করুন।
 
 Firebase Console-এ Email/Password sign-in চালু রাখুন। নতুন password-based
-account-এর জন্য backend SendGrid API দিয়ে ছয় সংখ্যার OTP পাঠায়; Firebase verification
-link পাঠানো হয় না।
+account-এর জন্য backend SendGrid API দিয়ে ছয় সংখ্যার OTP পাঠায়; Firebase বা user
+database-এ account তৈরি হয় OTP সফলভাবে যাচাই হওয়ার পরে। Firebase verification
+link পাঠানো হয় না। Google sign-in আলাদা OAuth flow হিসেবে চালু থাকে।
 `ADMIN_EMAIL`-এর Firebase account-এ email verification সম্পন্ন করতে হবে; সেই
 ঠিকানার verified session থেকেই Admin Dashboard ও admin API ব্যবহার করা যাবে।
 

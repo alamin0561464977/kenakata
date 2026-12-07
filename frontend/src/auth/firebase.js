@@ -70,43 +70,40 @@ export async function signInWithPassword(email, password) {
   return exchangeFirebaseSession(credential.user);
 }
 
-export async function signUpWithPassword(name, email, password) {
-  const auth = getFirebaseAuth();
-  const normalizedEmail = email.trim().toLowerCase();
-  const currentUser = auth.currentUser;
-  const firebaseUser = currentUser
-    && currentUser.email?.toLowerCase() === normalizedEmail
-    && !currentUser.emailVerified
-    ? currentUser
-    : (await createUserWithEmailAndPassword(auth, normalizedEmail, password)).user;
-  await updateProfile(firebaseUser, { displayName: name });
-  return requestSignupOtp(firebaseUser, name);
-}
-
-async function requestSignupOtp(firebaseUser, name) {
-  const idToken = await firebaseUser.getIdToken(true);
+export async function requestSignupOtp(name, email) {
   return apiRequest('/auth/signup/otp/request', {
     method: 'POST',
-    body: JSON.stringify({ idToken, name }),
+    body: JSON.stringify({ email: email.trim().toLowerCase(), name: name.trim() }),
   });
 }
 
-export async function resendSignupOtp(name) {
-  const firebaseUser = getFirebaseAuth().currentUser;
-  if (!firebaseUser || firebaseUser.emailVerified) {
-    throw new Error('আপনার নিবন্ধনের জন্য সক্রিয় Firebase সেশন পাওয়া যায়নি। আবার সাইন আপ করুন।');
-  }
-  await updateProfile(firebaseUser, { displayName: name });
-  return requestSignupOtp(firebaseUser, name);
+export async function resendSignupOtp(name, email) {
+  return requestSignupOtp(name, email);
 }
 
-export async function verifySignupOtp(code) {
-  const firebaseUser = getFirebaseAuth().currentUser;
-  if (!firebaseUser) throw new Error('আপনার নিবন্ধনের Firebase সেশন শেষ হয়েছে। আবার সাইন আপ করুন।');
-  const idToken = await firebaseUser.getIdToken();
-  const session = await apiRequest('/auth/signup/otp/verify', {
+export async function verifySignupOtp(email, code) {
+  return apiRequest('/auth/signup/otp/verify', {
     method: 'POST',
-    body: JSON.stringify({ idToken, code }),
+    body: JSON.stringify({ email: email.trim().toLowerCase(), code }),
+  });
+}
+
+export async function completeSignup(registrationToken, { name, email, password }) {
+  const auth = getFirebaseAuth();
+  const normalizedEmail = email.trim().toLowerCase();
+  let credential;
+  try {
+    credential = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
+  } catch (error) {
+    if (error?.code !== 'auth/email-already-in-use') throw error;
+    credential = await signInWithEmailAndPassword(auth, normalizedEmail, password);
+  }
+  const firebaseUser = credential.user;
+  await updateProfile(firebaseUser, { displayName: name.trim() });
+  const idToken = await firebaseUser.getIdToken(true);
+  const session = await apiRequest('/auth/signup/otp/complete', {
+    method: 'POST',
+    body: JSON.stringify({ idToken, registrationToken }),
   });
   await reload(firebaseUser);
   await firebaseUser.getIdToken(true);

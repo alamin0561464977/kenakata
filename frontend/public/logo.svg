@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="88" viewBox="0 0 320 88" role="img" aria-labelledby="title">
+  <title id="title">BazarMax</title>
+  <rect x="4" y="12" width="64" height="64" rx="20" fill="#facc15"/>
+  <path d="M47 29c-15 1-27 10-29 26 10 5 24 1 31-10 4-6 5-11 5-16-2 0-4 0-7 0Z" fill="#193b2e"/>
+  <path d="M21 62c8-11 16-18 29-29" fill="none" stroke="#fff" stroke-linecap="round" stroke-width="3"/>
+  <text x="82" y="51" fill="#193b2e" font-family="Arial, Helvetica, sans-serif" font-size="32" font-weight="700" letter-spacing="-1.5">BazarMax</text>
+  <text x="84" y="69" fill="#647067" font-family="Arial, Helvetica, sans-serif" font-size="8" font-weight="700" letter-spacing="1.5">THOUGHTFUL FINDS, MADE CLOSE</text>
+</svg>

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   carouselConfigBody, categorySchemaBody, contactChangeBody, contactVerifyBody,
   createProductBody, firebaseAuthBody, orderBody, passwordResetCompleteBody, profileBody, registerBody,
-  signupOtpRequestBody, signupOtpVerifyBody,
+  signupOtpCompleteBody, signupOtpRequestBody, signupOtpVerifyBody,
   reviewBody, updateProductBody,
 } from '../src/middleware/validate.js';
 
@@ -23,13 +23,22 @@ test('Firebase session exchange accepts only a bounded ID token', () => {
   assert.equal(firebaseAuthBody.safeParse({ idToken: 'valid-id-token', email: 'forged@example.com' }).success, false);
 });
 
-test('sign-up OTP endpoints require a Firebase token, a name, and a six-digit code', () => {
-  assert.equal(signupOtpRequestBody.safeParse({ idToken: 'valid-id-token', name: 'Sadia Rahman' }).success, true);
-  assert.equal(signupOtpRequestBody.safeParse({ idToken: 'valid-id-token', name: ' ' }).success, false);
-  assert.equal(signupOtpRequestBody.safeParse({ idToken: 'valid-id-token', name: 'Sadia', role: 'admin' }).success, false);
-  assert.equal(signupOtpVerifyBody.safeParse({ idToken: 'valid-id-token', code: '123456' }).success, true);
-  assert.equal(signupOtpVerifyBody.safeParse({ idToken: 'valid-id-token', code: '12345' }).success, false);
-  assert.equal(signupOtpVerifyBody.safeParse({ idToken: 'valid-id-token', code: '12345a' }).success, false);
+test('sign-up OTP validates email and code before accepting Firebase account completion', () => {
+  assert.equal(signupOtpRequestBody.safeParse({ email: 'sadia@example.com', name: 'Sadia Rahman' }).success, true);
+  assert.equal(signupOtpRequestBody.safeParse({ email: 'sadia@example.com', name: ' ' }).success, false);
+  assert.equal(signupOtpRequestBody.safeParse({ email: 'sadia@example.com', name: 'Sadia', role: 'admin' }).success, false);
+  assert.equal(signupOtpRequestBody.safeParse({
+    email: 'sadia@example.com', name: 'Sadia', idToken: 'must-not-be-sent-before-otp',
+  }).success, false);
+  assert.equal(signupOtpVerifyBody.safeParse({ email: 'sadia@example.com', code: '123456' }).success, true);
+  assert.equal(signupOtpVerifyBody.safeParse({ email: 'sadia@example.com', code: '12345' }).success, false);
+  assert.equal(signupOtpVerifyBody.safeParse({ email: 'sadia@example.com', code: '12345a' }).success, false);
+  assert.equal(signupOtpCompleteBody.safeParse({
+    idToken: 'firebase-id-token', registrationToken: 'verified-registration-ticket',
+  }).success, true);
+  assert.equal(signupOtpCompleteBody.safeParse({
+    idToken: 'firebase-id-token', registrationToken: '',
+  }).success, false);
 });
 
 test('account contact and password changes require well-formed verification inputs', () => {

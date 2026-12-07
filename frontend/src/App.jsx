@@ -5,11 +5,12 @@ import { useDispatch, useSelector } from 'react-redux';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowRight, ArrowUpRight, BadgeCheck, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Cpu,
-  ChevronUp, CircleHelp, Heart, ImagePlus, KeyRound, LayoutDashboard, Leaf, LockKeyhole, Mail, MapPin, Menu, Minus, Moon, Package, Pencil, Phone, Plus, Search,
+  ChevronUp, CircleHelp, Heart, ImagePlus, KeyRound, LayoutDashboard, LockKeyhole, Mail, MapPin, Menu, Minus, Moon, Package, Pencil, Phone, Plus, Search,
   ShieldCheck, ShoppingBag, ShoppingCart, SlidersHorizontal, Sparkles, Star, Sun, Truck, UserRound,
   Upload, Video, Wallet, X, Zap, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
+import BrandLogo from './components/BrandLogo';
 import { formatPrice, salesData } from './data';
 import {
   addToCart as addToCartAction,
@@ -761,8 +762,7 @@ function FixedSidebar({
     <aside className={`fixed-sidebar ${collapsed ? 'is-collapsed' : ''} ${open ? 'is-open' : ''}`} aria-label="BazarMax navigation">
       <div className="sidebar-brand-row">
         <button className="sidebar-brand" type="button" onClick={() => choose(() => onSelectNav('shop'))} aria-label="BazarMax home">
-          <span className="brand-mark"><Leaf size={18} strokeWidth={2.2} /></span>
-          <span className="sidebar-brand-copy">BazarMax<small>THOUGHTFUL FINDS, MADE CLOSE</small></span>
+          <BrandLogo />
         </button>
         <button className="sidebar-collapse" type="button" onClick={onToggleCollapsed} aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'}>
           {collapsed ? <ChevronRight size={17} /> : <ChevronLeft size={17} />}
@@ -819,8 +819,7 @@ function Navbar({
     <div className="header-main">
       <button className="mobile-menu icon-button" aria-label={mobileNavOpen ? 'Close menu' : 'Open menu'} aria-expanded={mobileNavOpen} onClick={onToggleMenu}>{mobileNavOpen ? <X size={20} /> : <Menu size={20} />}</button>
       <button className="brand" onClick={() => onSelectNav('shop')} aria-label="BazarMax home">
-        <span className="brand-mark"><Leaf size={18} strokeWidth={2.2} /></span>
-        <span>BazarMax<small>THOUGHTFUL FINDS, MADE CLOSE</small></span>
+        <BrandLogo />
       </button>
       <nav className="main-nav" aria-label="Main navigation">
         {navItems.filter((item) => item.id !== 'admin' || isAdmin).map((item) => <button key={item.id} className={activeNav === item.id ? 'nav-link active' : 'nav-link'} onClick={() => onSelectNav(item.id)}>
@@ -2209,7 +2208,7 @@ function PolicyPage({ page, onBack, onNavigatePolicy }) {
 function StoreFooter({ onSelectNav, onNavigatePolicy }) {
   return <footer className="store-footer">
     <div className="store-footer-main">
-      <div className="store-footer-brand"><button className="brand" onClick={() => onSelectNav('shop')}><span className="brand-mark"><Leaf size={17} /></span><span>BazarMax<small>THOUGHTFUL FINDS, MADE CLOSE</small></span></button><p>Everyday essentials and thoughtful finds, delivered across Bangladesh.</p><div className="footer-trust-badges"><span><ShieldCheck size={15} /> Secure account</span><span><Truck size={15} /> Nationwide delivery</span><span><BadgeCheck size={15} /> Verified delivery</span></div></div>
+      <div className="store-footer-brand"><button className="brand" onClick={() => onSelectNav('shop')} aria-label="BazarMax home"><BrandLogo /></button><p>Everyday essentials and thoughtful finds, delivered across Bangladesh.</p><div className="footer-trust-badges"><span><ShieldCheck size={15} /> Secure account</span><span><Truck size={15} /> Nationwide delivery</span><span><BadgeCheck size={15} /> Verified delivery</span></div></div>
       <div className="store-footer-column"><h3>Customer service</h3><button onClick={() => onSelectNav('orders')}>Track an order</button><button onClick={() => onSelectNav('account')}>Account settings</button><button onClick={() => onNavigatePolicy('returns')}>Returns and support</button><button onClick={() => onNavigatePolicy('customer-service')}>Contact and help</button></div>
       <div className="store-footer-column"><h3>Policies</h3><button onClick={() => onNavigatePolicy('shipping')}>Delivery information</button><button onClick={() => onNavigatePolicy('returns')}>Returns policy</button><button onClick={() => onNavigatePolicy('privacy')}>Privacy policy</button><button onClick={() => onNavigatePolicy('terms')}>Terms of service</button></div>
     </div>

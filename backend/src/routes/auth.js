@@ -11,7 +11,7 @@ import { requireAuth } from '../middleware/auth.js';
 import {
   validateBody, loginBody, profileBody, contactChangeBody,
   contactVerifyBody, passwordResetRequestBody, passwordResetCompleteBody, firebaseAuthBody,
-  signupOtpRequestBody, signupOtpVerifyBody,
+  signupOtpRequestBody, signupOtpVerifyBody, signupOtpCompleteBody,
 } from '../middleware/validate.js';
 import { sendVerificationCode } from '../services/email.js';
 import { sendVerificationSms } from '../services/sms.js';
@@ -47,20 +47,17 @@ function generatedUsername() {
 }
 
 router.post('/register', (_req, res) => {
-  return res.status(410).json({ error: 'Create accounts through Firebase and verify the emailed code before signing in.' });
+  return res.status(410).json({ error: 'Request and verify an email OTP before completing account registration.' });
 });
 
 router.post('/signup/otp/request', validateBody(signupOtpRequestBody), async (req, res, next) => {
   try {
-    const identity = await verifyFirebaseIdToken(req.body.idToken);
-    const email = identity.email?.toLowerCase().trim();
-    if (!email || !identity.uid) return res.status(400).json({ error: 'A valid Firebase email account is required.' });
+    const email = req.body.email.toLowerCase().trim();
 
-    const existing = await User.findOne({ $or: [{ firebaseUid: identity.uid }, { email }] });
+    const existing = await User.findOne({ email });
     if (existing) return res.status(409).json({ error: 'This email is already linked to an account. Sign in instead.' });
 
     const challenge = await createSignupVerification({
-      firebaseUid: identity.uid,
       email,
       name: req.body.name,
     });
@@ -74,7 +71,7 @@ router.post('/signup/otp/request', validateBody(signupOtpRequestBody), async (re
     try {
       await sendVerificationCode(email, challenge.code, 'signup-email-verify');
     } catch (deliveryError) {
-      await SignupVerification.deleteOne({ firebaseUid: identity.uid });
+      await SignupVerification.deleteOne({ _id: challenge.verificationId });
       throw deliveryError;
     }
 
@@ -90,33 +87,81 @@ router.post('/signup/otp/request', validateBody(signupOtpRequestBody), async (re
 
 router.post('/signup/otp/verify', validateBody(signupOtpVerifyBody), async (req, res, next) => {
   try {
-    const identity = await verifyFirebaseIdToken(req.body.idToken);
-    const email = identity.email?.toLowerCase().trim();
-    if (!email || !identity.uid) return res.status(400).json({ error: 'A valid Firebase email account is required.' });
-
-    let user = await User.findOne({ firebaseUid: identity.uid }).select('+firebaseUid');
-    if (user?.emailVerified && user.email.toLowerCase() === email) {
-      return res.json({ token: issueToken(user), user: publicUser(user) });
-    }
-
+    const email = req.body.email.toLowerCase().trim();
     const profile = await consumeSignupVerification({
-      firebaseUid: identity.uid,
       email,
       code: req.body.code,
     });
+    const registrationToken = jwt.sign(
+      { purpose: 'signup-registration', email: profile.email, name: profile.name },
+      process.env.JWT_SECRET,
+      { algorithm: 'HS256', expiresIn: '15m' },
+    );
+    return res.json({ registrationToken, expiresInSeconds: 900 });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/signup/otp/complete', validateBody(signupOtpCompleteBody), async (req, res, next) => {
+  try {
+    const identity = await verifyFirebaseIdToken(req.body.idToken);
+    const email = identity.email?.toLowerCase().trim();
+    if (!email || !identity.uid) {
+      return res.status(400).json({ error: 'A valid Firebase email account is required to complete registration.' });
+    }
+
+    let registration;
+    try {
+      registration = jwt.verify(req.body.registrationToken, process.env.JWT_SECRET, { algorithms: ['HS256'] });
+    } catch (cause) {
+      const error = new Error('Your verified signup session expired or is invalid. Request a new email code and try again.');
+      error.status = 401;
+      error.code = 'signup/registration-token-invalid';
+      error.cause = cause;
+      throw error;
+    }
+    if (registration.purpose !== 'signup-registration'
+      || registration.email !== email
+      || typeof registration.name !== 'string') {
+      const error = new Error('The verified email does not match this signup session.');
+      error.status = 403;
+      throw error;
+    }
+
+    let user = await User.findOne({ $or: [{ firebaseUid: identity.uid }, { email }] }).select('+firebaseUid');
+    if (user) {
+      if (user.firebaseUid !== identity.uid || user.email.toLowerCase() !== email) {
+        return res.status(409).json({ error: 'This email or Firebase account is already linked to another user.' });
+      }
+      await markFirebaseEmailVerified(identity.uid);
+      user.emailVerified = true;
+      user.lastLoginAt = new Date();
+      await user.save();
+      return res.json({ token: issueToken(user), user: publicUser(user) });
+    }
+
     await markFirebaseEmailVerified(identity.uid);
     const passwordHash = await bcrypt.hash(randomBytes(32).toString('hex'), 12);
-    user = await User.create({
-      name: profile.name,
-      username: generatedUsername(),
-      email,
-      emailVerified: true,
-      avatarUrl: identity.picture || '',
-      firebaseUid: identity.uid,
-      passwordHash,
-      role: roleForEmail(email),
-      lastLoginAt: new Date(),
-    });
+    try {
+      user = await User.create({
+        name: registration.name,
+        username: generatedUsername(),
+        email,
+        emailVerified: true,
+        avatarUrl: identity.picture || '',
+        firebaseUid: identity.uid,
+        passwordHash,
+        role: roleForEmail(email),
+        lastLoginAt: new Date(),
+      });
+    } catch (error) {
+      if (error?.code !== 11000) throw error;
+      user = await User.findOne({ firebaseUid: identity.uid }).select('+firebaseUid');
+      if (!user || user.email.toLowerCase() !== email) {
+        return res.status(409).json({ error: 'This email was registered by another account. Sign in instead.' });
+      }
+    }
 
     return res.json({ token: issueToken(user), user: publicUser(user) });
   } catch (error) {

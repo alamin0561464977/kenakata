@@ -1,14 +1,13 @@
 import { Link } from 'react-router-dom';
 import { FiArrowLeft, FiArrowRight, FiEye, FiEyeOff, FiShield, FiTruck } from 'react-icons/fi';
 import { FcGoogle } from 'react-icons/fc';
-import { PiLeaf } from 'react-icons/pi';
+import BrandLogo from '../components/BrandLogo';
 
 export function AuthLayout({ children, page }) {
   return <main className={`auth-page auth-page--${page}`}>
     <aside className="auth-story">
-      <Link className="auth-brand" to="/">
-        <span className="auth-brand-mark"><PiLeaf size={21} /></span>
-        <span>BazarMax<small>THOUGHTFUL FINDS, MADE CLOSE</small></span>
+      <Link className="auth-brand" to="/" aria-label="BazarMax home">
+        <BrandLogo />
       </Link>
       <div className="auth-story-copy">
         <span className="auth-story-kicker"><FiShield size={15} /> বাংলাদেশের বিশ্বস্ত বাজার</span>
@@ -27,7 +26,7 @@ export function AuthLayout({ children, page }) {
         {children}
         <p className="auth-privacy-note"><FiShield size={14} /> আপনার অ্যাকাউন্টের তথ্য নিরাপদে সংরক্ষিত হয়।</p>
         <Link className="auth-privacy-link" to="/privacy-policy">গোপনীয়তা নীতি</Link>
-        <span className="auth-mobile-brand"><PiLeaf size={14} /> BazarMax</span>
+        <span className="auth-mobile-brand"><BrandLogo /></span>
       </div>
     </section>
   </main>;

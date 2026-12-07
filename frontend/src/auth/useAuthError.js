@@ -19,6 +19,7 @@ const errorMessages = {
   'auth/network-request-failed': 'ইন্টারনেট সংযোগে সমস্যা হয়েছে। সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।',
   'auth/too-many-requests': 'অনেকবার চেষ্টা করা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।',
   'signup/invalid-otp': 'ইমেইলে পাঠানো ৬ সংখ্যার কোডটি লিখুন।',
+  'signup/registration-token-invalid': 'যাচাইকরণ সেশনের মেয়াদ শেষ। নতুন কোড নিয়ে আবার যাচাই করুন।',
 };
 
 export function authErrorMessage(error) {
@@ -31,11 +32,15 @@ export function authErrorMessage(error) {
     || message.includes('failed to fetch') || message.includes('networkerror') || message === 'network error') {
     return 'সার্ভারের সঙ্গে সংযোগ করা যাচ্ছে না। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।';
   }
-  if (message.includes('already linked') || message.includes('already exists') || message.includes('duplicate')) {
+  if (message.includes('already linked') || message.includes('already exists')
+    || message.includes('registered by another account') || message.includes('duplicate')) {
     return 'এই ইমেইল দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট আছে। সাইন ইন করুন।';
   }
   if (message.includes('verification code is invalid') || message.includes('code is invalid or expired')) {
     return 'কোডটি সঠিক নয় অথবা মেয়াদ শেষ হয়েছে। নতুন কোড নিয়ে আবার চেষ্টা করুন।';
+  }
+  if (message.includes('verified signup session expired')) {
+    return 'যাচাইকরণ সেশনের মেয়াদ শেষ। নতুন কোড নিয়ে আবার যাচাই করুন।';
   }
   if (message.includes('wait one minute')) return 'নতুন কোড চাওয়ার আগে এক মিনিট অপেক্ষা করুন।';
   if (message.includes('smtp_host') || message.includes('send email')) {

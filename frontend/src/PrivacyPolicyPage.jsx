@@ -1,5 +1,6 @@
-import { ArrowLeft, Leaf, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, ShieldCheck } from 'lucide-react';
 import { useEffect } from 'react';
+import BrandLogo from './components/BrandLogo';
 
 const policySections = [
   {
@@ -20,7 +21,7 @@ const policySections = [
   {
     title: 'Firebase ও Google',
     paragraphs: [
-      'ইমেইল/পাসওয়ার্ড এবং Google সাইন-ইন Firebase Authentication-এর মাধ্যমে পরিচালিত হয়। নতুন ইমেইল/পাসওয়ার্ড অ্যাকাউন্টে সাইন ইন করার আগে ইমেইল যাচাই করতে হবে। আপনার পরিচয় যাচাইয়ের জন্য Firebase একটি authentication ID token তৈরি করে; BazarMax-এর সার্ভার সেই token যাচাই করে আপনার BazarMax অ্যাকাউন্টের সঙ্গে যুক্ত করে।',
+      'ইমেইল/পাসওয়ার্ড নিবন্ধনে আগে ইমেইলে OTP যাচাই করা হয়; যাচাই সফল হলে Firebase Authentication account ও BazarMax user profile তৈরি হয়। Google সাইন-ইন Firebase Authentication-এর মাধ্যমে আলাদা OAuth flow হিসেবে পরিচালিত হয়। আপনার পরিচয় যাচাইয়ের জন্য Firebase একটি authentication ID token তৈরি করে; BazarMax-এর সার্ভার সেই token যাচাই করে আপনার BazarMax অ্যাকাউন্টের সঙ্গে যুক্ত করে।',
       'Google সাইন-ইন করলে সেই পরিষেবার গোপনীয়তা নীতি ও আপনার অনুমতির সেটিংস প্রযোজ্য। সংযুক্ত অ্যাপের অনুমতি Google অ্যাকাউন্ট থেকে প্রত্যাহার করতে পারেন। BazarMax-এ থাকা অ্যাকাউন্ট বা তথ্য মুছে ফেলার অনুরোধের জন্য নিচের “আপনার অধিকার ও তথ্য মুছে ফেলা” অংশ দেখুন।',
     ],
   },
@@ -71,8 +72,7 @@ export default function PrivacyPolicyPage() {
   return <main className="privacy-page">
     <header className="privacy-header">
       <a className="privacy-brand" href="/" aria-label="BazarMax হোম">
-        <span><Leaf size={19} /></span>
-        <b>BazarMax<small>THOUGHTFUL FINDS, MADE CLOSE</small></b>
+        <BrandLogo />
       </a>
       <a className="privacy-back-link" href="/"><ArrowLeft size={15} /> দোকানে ফিরে যান</a>
     </header>
