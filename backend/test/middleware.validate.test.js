@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  carouselConfigBody, categorySchemaBody, contactChangeBody, contactVerifyBody,
+  carouselConfigBody, categorySchemaBody, homeCategoryConfigBody, contactChangeBody, contactVerifyBody,
   createProductBody, firebaseAuthBody, orderBody, passwordResetCompleteBody, profileBody, registerBody,
   signupOtpCompleteBody, signupOtpRequestBody, signupOtpVerifyBody,
   reviewBody, updateProductBody,
@@ -159,4 +159,18 @@ test('carousel configuration validates active slides, safe links, and editable o
   assert.equal(carouselConfigBody.safeParse({ slides: [slide, slide] }).success, false);
   assert.equal(carouselConfigBody.safeParse({ slides: [slide, { ...slide, id: 'slide-2' }, { ...slide, id: 'slide-3' }] }).success, true);
   assert.equal(carouselConfigBody.safeParse({ slides: [slide, { ...slide, id: 'slide-2' }, { ...slide, id: 'slide-3' }, { ...slide, id: 'slide-4' }] }).success, false);
+});
+
+test('homepage category configuration validates HTTPS images, visibility and unique categories', () => {
+  const category = {
+    category: 'Lifestyle',
+    title: 'Everyday essentials',
+    image: 'https://cdn.example.com/lifestyle.webp',
+    visible: true,
+    order: 0,
+  };
+  assert.equal(homeCategoryConfigBody.safeParse({ categories: [category] }).success, true);
+  assert.equal(homeCategoryConfigBody.safeParse({ categories: [{ ...category, image: 'http://cdn.example.com/lifestyle.webp' }] }).success, false);
+  assert.equal(homeCategoryConfigBody.safeParse({ categories: [category, { ...category, category: 'lifestyle' }] }).success, false);
+  assert.equal(homeCategoryConfigBody.safeParse({ categories: [{ ...category, visible: 'yes' }] }).success, false);
 });

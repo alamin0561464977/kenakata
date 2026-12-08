@@ -173,6 +173,23 @@ export const categorySchemaBody = z.object({
   });
 });
 
+const homeCategoryBody = z.object({
+  category: z.string().trim().min(1).max(80),
+  title: z.string().trim().min(1).max(120),
+  image: z.union([httpsUrl, z.literal('')]).optional(),
+  visible: z.boolean(),
+  order: z.number().int().min(0).max(10000),
+}).strict();
+
+export const homeCategoryConfigBody = z.object({
+  categories: z.array(homeCategoryBody).max(80),
+}).strict().superRefine(({ categories }, context) => {
+  const names = categories.map((item) => item.category.toLowerCase());
+  if (new Set(names).size !== names.length) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['categories'], message: 'Category names must be unique.' });
+  }
+});
+
 const carouselSlideBody = z.object({
   id: z.string().trim().min(1).max(80).regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/),
   image: z.union([httpsUrl, z.literal('')]).optional(),

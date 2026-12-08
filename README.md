@@ -53,13 +53,15 @@ delivery and the server never marks a payment paid based on a client response.
 The storefront uses URL-backed product detail pages with image-gallery zoom,
 category-specific specifications, related-product recommendations, and
 moderated text/photo reviews. The home page includes a three-slide promotional
-carousel managed in the admin studio, rated and discounted product highlights,
-the complete catalog, and order-history-based category recommendations for
-signed-in customers. Delivery charges are currently zero and are not added to
-order totals. The admin studio provides catalog CRUD, category specification
-schema management, stock/price/visibility controls, time-bounded flash sales,
-sales analytics, order status and verified delivery OTP workflows. Product
-detail views are aggregated for product-interest analytics.
+carousel managed in the admin studio, a horizontally scrollable category
+carousel with admin-managed images, titles and visibility, top-rated product
+highlights, and a persistent product grid with search results shown directly
+below the header. Cart contents persist separately for guests and signed-in
+customers. Delivery charges are currently zero and are not added to order
+totals. The admin studio provides catalog CRUD, category specification schema
+management, stock/price/visibility controls, time-bounded flash sales, sales
+analytics, order status and verified delivery OTP workflows. Product detail
+views are aggregated for product-interest analytics.
 
 The `/account` dashboard supports profile and avatar updates, contact changes
 verified through one-time codes, and email-verified password resets. Configure

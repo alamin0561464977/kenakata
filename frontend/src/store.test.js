@@ -5,17 +5,51 @@ import {
   clearSession,
   commerceReducer,
   setSession,
+  store,
 } from './store.js';
 
-test('Redux commerce state preserves cart data when clearing an auth session', () => {
+test('cart contents persist per signed-in user and guest session', () => {
   let state = commerceReducer(undefined, { type: 'test/init' });
-  state = commerceReducer(state, addToCart({ id: 'item-1', name: 'Tea', price: 250 }));
-  state = commerceReducer(state, setSession({ token: 'session-token', user: { id: 'user-1' } }));
-  assert.equal(state.token, 'session-token');
-  assert.equal(state.user.id, 'user-1');
+  state = commerceReducer(state, addToCart({ id: 'guest-item', name: 'Guest tea', price: 250 }));
+  state = commerceReducer(state, setSession({ token: 'user-1-token', user: { id: 'user-1' } }));
+  assert.equal(state.token, 'user-1-token');
+  assert.deepEqual(state.cart, []);
 
+  state = commerceReducer(state, addToCart({ id: 'user-1-item', name: 'User one tea', price: 300 }));
+  state = commerceReducer(state, setSession({ token: 'user-2-token', user: { id: 'user-2' } }));
+  assert.deepEqual(state.cart, []);
+
+  state = commerceReducer(state, addToCart({ id: 'user-2-item', name: 'User two tea', price: 350 }));
   state = commerceReducer(state, clearSession());
   assert.equal(state.token, null);
   assert.equal(state.user, null);
-  assert.deepEqual(state.cart, [{ id: 'item-1', name: 'Tea', price: 250, quantity: 1 }]);
+  assert.deepEqual(state.cart.map((item) => item.id), ['guest-item']);
+
+  state = commerceReducer(state, setSession({ token: 'user-1-token', user: { id: 'user-1' } }));
+  assert.deepEqual(state.cart.map((item) => item.id), ['user-1-item']);
+  assert.equal(state.cartsByOwner['user:user-2'][0].id, 'user-2-item');
+});
+
+test('local storage persists guest and account carts under separate owner keys', () => {
+  const previousWindow = globalThis.window;
+  const entries = new Map();
+  globalThis.window = {
+    localStorage: {
+      getItem: (key) => entries.get(key) || null,
+      setItem: (key, value) => entries.set(key, value),
+    },
+  };
+
+  try {
+    store.dispatch(addToCart({ id: 'guest-item', name: 'Guest tea', price: 250 }));
+    store.dispatch(setSession({ token: 'user-1-token', user: { id: 'user-1' } }));
+    store.dispatch(addToCart({ id: 'user-1-item', name: 'User one tea', price: 300 }));
+    const saved = JSON.parse(entries.get('kenakata-preferences')).state;
+
+    assert.deepEqual(saved.cartsByOwner.guest.map((item) => item.id), ['guest-item']);
+    assert.deepEqual(saved.cartsByOwner['user:user-1'].map((item) => item.id), ['user-1-item']);
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
 });

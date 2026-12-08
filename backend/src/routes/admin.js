@@ -7,11 +7,14 @@ import Order from '../models/Order.js';
 import ProductReview from '../models/ProductReview.js';
 import ProductInterest from '../models/ProductInterest.js';
 import CarouselConfig from '../models/CarouselConfig.js';
+import HomeCategoryConfig from '../models/HomeCategoryConfig.js';
 import { requireAdmin, requireAuth } from '../middleware/auth.js';
 import { uploadProductImage } from '../services/cloudinary.js';
 import { normalizeProductForWrite } from '../services/productNormalization.js';
 import { DEFAULT_CAROUSEL_SLIDES, normalizeCarouselSlides } from '../services/carouselConfig.js';
-import { validateBody, createProductBody, updateProductBody, categorySchemaBody, carouselConfigBody, reviewModerationBody, adminOrderBody } from '../middleware/validate.js';
+import { mergeHomeCategories, normalizeHomeCategories } from '../services/homeCategories.js';
+import { canonicalCategoryName } from '../services/categoryNames.js';
+import { validateBody, createProductBody, updateProductBody, categorySchemaBody, homeCategoryConfigBody, carouselConfigBody, reviewModerationBody, adminOrderBody } from '../middleware/validate.js';
 
 const router = Router();
 const upload = multer({
@@ -149,6 +152,32 @@ router.get('/carousel', async (_req, res, next) => {
       slides: normalizeCarouselSlides(config?.slides || DEFAULT_CAROUSEL_SLIDES),
       configured: Boolean(config),
     });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get('/home-categories', async (_req, res, next) => {
+  try {
+    const [config, productCategories] = await Promise.all([
+      HomeCategoryConfig.findOne({ key: 'homepage' }).lean(),
+      Product.distinct('category'),
+    ]);
+    return res.json({ categories: mergeHomeCategories(config?.categories, productCategories.map(canonicalCategoryName)) });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.put('/home-categories', validateBody(homeCategoryConfigBody), async (req, res, next) => {
+  try {
+    const categories = normalizeHomeCategories(req.body.categories);
+    const config = await HomeCategoryConfig.findOneAndUpdate(
+      { key: 'homepage' },
+      { $set: { categories } },
+      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true, strict: 'throw' },
+    );
+    return res.json({ categories: normalizeHomeCategories(config.categories) });
   } catch (error) {
     return next(error);
   }

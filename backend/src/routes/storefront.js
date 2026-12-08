@@ -1,12 +1,14 @@
 import { Router } from 'express';
 import CarouselConfig from '../models/CarouselConfig.js';
 import CategorySchema from '../models/CategorySchema.js';
+import HomeCategoryConfig from '../models/HomeCategoryConfig.js';
 import Product from '../models/Product.js';
 import ProductReview from '../models/ProductReview.js';
 import Order from '../models/Order.js';
 import { requireAuth } from '../middleware/auth.js';
 import { DEFAULT_CAROUSEL_SLIDES, normalizeCarouselSlides } from '../services/carouselConfig.js';
 import { canonicalCategoryName, categoryQueryValues } from '../services/categoryNames.js';
+import { mergeHomeCategories } from '../services/homeCategories.js';
 
 const router = Router();
 
@@ -19,6 +21,21 @@ router.get('/carousel', async (_req, res, next) => {
       slides: activeSlides.length ? activeSlides : DEFAULT_CAROUSEL_SLIDES,
       configured: Boolean(config),
     });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get('/home-categories', async (_req, res, next) => {
+  try {
+    const [config, productCategories] = await Promise.all([
+      HomeCategoryConfig.findOne({ key: 'homepage' }).lean(),
+      Product.distinct('category', { visible: true }),
+    ]);
+    const availableNames = new Set(productCategories.map((category) => canonicalCategoryName(category).toLowerCase()));
+    const categories = mergeHomeCategories(config?.categories, productCategories.map(canonicalCategoryName))
+      .filter((item) => availableNames.has(canonicalCategoryName(item.category).toLowerCase()));
+    return res.json({ categories });
   } catch (error) {
     return next(error);
   }

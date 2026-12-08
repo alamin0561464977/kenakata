@@ -85,6 +85,7 @@ function App() {
   const location = useLocation();
   const { loading: authLoading } = useAuth();
   const { theme, cart, wishlist, comparison, token, user } = useSelector((state) => state.commerce);
+  const activeCart = authLoading ? [] : cart;
   const isAdmin = user?.role === 'admin';
   const backendTokenRef = useRef(token);
   backendTokenRef.current = token;
@@ -96,7 +97,7 @@ function App() {
   const changeQuantity = useCallback((id, delta) => dispatch(changeQuantityAction({ id, delta })), [dispatch]);
   const toggleWishlist = useCallback((id) => dispatch(toggleWishlistAction(id)), [dispatch]);
   const toggleCompare = useCallback((id) => dispatch(toggleCompareAction(id)), [dispatch]);
-  const cartCount = () => cart.reduce((sum, item) => sum + item.quantity, 0);
+  const cartCount = () => activeCart.reduce((sum, item) => sum + item.quantity, 0);
   const [liveProducts, setLiveProducts] = useState(null);
   const [catalogRetry, setCatalogRetry] = useState(0);
   const [searchError, setSearchError] = useState('');
@@ -111,6 +112,10 @@ function App() {
   const [carouselLoading, setCarouselLoading] = useState(true);
   const [carouselError, setCarouselError] = useState('');
   const [carouselRetry, setCarouselRetry] = useState(0);
+  const [homeCategories, setHomeCategories] = useState([]);
+  const [homeCategoriesLoading, setHomeCategoriesLoading] = useState(true);
+  const [homeCategoriesError, setHomeCategoriesError] = useState('');
+  const [homeCategoriesRetry, setHomeCategoriesRetry] = useState(0);
   const [categoryError, setCategoryError] = useState('');
   const [activeNav, setActiveNav] = useState('shop');
   const [carouselSlides, setCarouselSlides] = useState(DEFAULT_CAROUSEL_SLIDES);
@@ -148,10 +153,12 @@ function App() {
       .map(displayCategoryName).filter(Boolean))];
     const preferred = CORE_CATEGORIES;
     const preferredNames = new Set(preferred.map((item) => item.toLowerCase()));
-    return ['All Products', ...preferred, ...allCategories
+    const categoryVisibility = new Map(homeCategories.map((item) => [displayCategoryName(item.category).toLowerCase(), item.visible]));
+    return ['All Products', ...preferred.filter((item) => categoryVisibility.get(item.toLowerCase()) !== false), ...allCategories
+      .filter((item) => categoryVisibility.get(item.toLowerCase()) !== false)
       .filter((item) => !preferredNames.has(item.toLowerCase()))
       .sort((left, right) => left.localeCompare(right))];
-  }, [catalog, serverCategories]);
+  }, [catalog, homeCategories, serverCategories]);
   activeCatalogQuery.current = `${search.trim()}\u0000${category === 'All Products' ? '' : category}`;
 
   useEffect(() => {
@@ -194,6 +201,21 @@ function App() {
       .finally(() => { if (active) setCarouselLoading(false); });
     return () => { active = false; };
   }, [carouselRetry]);
+
+  useEffect(() => {
+    let active = true;
+    setHomeCategoriesLoading(true);
+    setHomeCategoriesError('');
+    apiRequest('/storefront/home-categories')
+      .then(({ categories: result }) => {
+        if (active) setHomeCategories(result);
+      })
+      .catch((error) => {
+        if (active) setHomeCategoriesError(error.message);
+      })
+      .finally(() => { if (active) setHomeCategoriesLoading(false); });
+    return () => { active = false; };
+  }, [homeCategoriesRetry]);
 
   useEffect(() => {
     const query = search.trim();
@@ -411,7 +433,7 @@ function App() {
     return filtered;
   }, [catalog, category, dealsOnly, search, serverSearchProducts, sortBy]);
   const suggestions = search.trim() ? (serverSearchProducts || catalog).filter((product) => product.name.toLowerCase().includes(search.toLowerCase())).slice(0, 3) : [];
-  const subtotal = cart.reduce((sum, product) => sum + product.price * product.quantity, 0);
+  const subtotal = activeCart.reduce((sum, product) => sum + product.price * product.quantity, 0);
 
   const notify = (message) => setToast(message);
   const navigateToAuth = (page) => {
@@ -600,9 +622,6 @@ function App() {
         </div>
         <Navbar
           activeNav={activeNav}
-          category={category}
-          categories={availableCategories}
-          categoryError={categoryError}
           mobileNavOpen={mobileNavOpen}
           search={search}
           searchOpen={searchOpen}
@@ -614,9 +633,14 @@ function App() {
           isAdmin={isAdmin}
           onToggleMenu={() => setMobileNavOpen((open) => !open)}
           onSelectNav={selectNav}
-          onSelectCategory={selectCategory}
           onSubmitSearch={submitSearch}
-          onSearchChange={(value) => { leaveAdminRoute(); setSearch(value); setActiveNav('shop'); }}
+          onSearchChange={(value) => {
+            leaveAdminRoute();
+            setServerSearchProducts(null);
+            setSearchPageInfo({ page: 1, pages: 1, total: 0 });
+            setSearch(value);
+            setActiveNav('shop');
+          }}
           onSearchFocus={() => setSearchOpen(true)}
           onSearchBlur={() => setTimeout(() => setSearchOpen(false), 150)}
           onClearSearch={() => setSearch('')}
@@ -642,52 +666,90 @@ function App() {
         />}
         {activeNav === 'shop' && !selectedProduct && (
           <>
-            <DiscountCarousel
-              slides={carouselSlides}
-              loading={carouselLoading}
-              error={carouselError}
-              onRetry={() => setCarouselRetry((retry) => retry + 1)}
-              onAction={handleCampaignAction}
-              canEdit={isAdmin}
-              onEdit={openCarouselManager}
-            />
-            <HomeFeatured products={catalog} wishlist={wishlist} comparison={comparison}
-              onLove={toggleWishlist} onCompare={toggleCompare} onAdd={addProduct} onOpen={openProduct} />
-            <ProductSection
-              products={filteredProducts}
-              categories={availableCategories}
-              category={category}
-              search={search}
-              sortBy={sortBy}
-              dealsOnly={dealsOnly}
-              loading={catalogLoading}
-              searchLoading={searchLoading}
-              loadingMore={loadingMore}
-              loadMoreError={loadMoreError}
-              totalProducts={search.trim() || category !== 'All Products' ? searchPageInfo.total : catalogPageInfo.total}
-              canLoadMore={(search.trim() || category !== 'All Products')
-                ? searchPageInfo.page < searchPageInfo.pages
-                : catalogPageInfo.page < catalogPageInfo.pages}
-              error={search.trim() || category !== 'All Products' ? searchError : catalogError}
-              onRetry={() => search.trim() || category !== 'All Products'
-                ? setSearchRetry((retry) => retry + 1)
-                : setCatalogRetry((retry) => retry + 1)}
-              comparison={comparison}
-              wishlist={wishlist}
-              onCategoryChange={selectCategory}
-              onSortChange={setSortBy}
-              onClearSearch={() => setSearch('')}
-              onClearDeals={() => setDealsOnly(false)}
-              onCompare={() => setCompareOpen(true)}
-              onClearComparison={() => comparison.forEach((id) => toggleCompare(id))}
-              onLove={toggleWishlist}
-              onCompareProduct={toggleCompare}
-              onAdd={addProduct}
-              onOpen={openProduct}
-              onLoadMore={loadMoreProducts}
-            />
-            <PersonalizedCategories token={token} onOpen={openProduct} onAdd={addProduct}
-              onSignIn={openAccount} onSelectCategory={selectCategory} />
+            {search.trim() ? (
+              <ProductSection
+                products={filteredProducts}
+                category={category}
+                search={search}
+                sortBy={sortBy}
+                dealsOnly={dealsOnly}
+                loading={catalogLoading}
+                searchLoading={searchLoading}
+                loadingMore={loadingMore}
+                loadMoreError={loadMoreError}
+                totalProducts={search.trim() || category !== 'All Products' ? searchPageInfo.total : catalogPageInfo.total}
+                canLoadMore={searchPageInfo.page < searchPageInfo.pages}
+                error={searchError}
+                onRetry={() => setSearchRetry((retry) => retry + 1)}
+                comparison={comparison}
+                wishlist={wishlist}
+                isCartReady={!authLoading}
+                onSortChange={setSortBy}
+                onClearSearch={() => setSearch('')}
+                onClearDeals={() => setDealsOnly(false)}
+                onCompare={() => setCompareOpen(true)}
+                onClearComparison={() => comparison.forEach((id) => toggleCompare(id))}
+                onLove={toggleWishlist}
+                onCompareProduct={toggleCompare}
+                onAdd={addProduct}
+                onOpen={openProduct}
+                onLoadMore={loadMoreProducts}
+              />
+            ) : <>
+              <DiscountCarousel
+                slides={carouselSlides}
+                loading={carouselLoading}
+                error={carouselError}
+                onRetry={() => setCarouselRetry((retry) => retry + 1)}
+                onAction={handleCampaignAction}
+                canEdit={isAdmin}
+                onEdit={openCarouselManager}
+              />
+              <HomeCategoryCarousel
+                categories={homeCategories}
+                loading={homeCategoriesLoading}
+                error={homeCategoriesError || categoryError}
+                onRetry={() => {
+                  setHomeCategoriesRetry((retry) => retry + 1);
+                  setCatalogRetry((retry) => retry + 1);
+                }}
+                onSelectCategory={selectCategory}
+              />
+              <HomeFeatured products={catalog} wishlist={wishlist} comparison={comparison} isCartReady={!authLoading}
+                onLove={toggleWishlist} onCompare={toggleCompare} onAdd={addProduct} onOpen={openProduct} />
+              <ProductSection
+                products={filteredProducts}
+                category={category}
+                search={search}
+                sortBy={sortBy}
+                dealsOnly={dealsOnly}
+                loading={catalogLoading}
+                searchLoading={searchLoading}
+                loadingMore={loadingMore}
+                loadMoreError={loadMoreError}
+                totalProducts={category !== 'All Products' ? searchPageInfo.total : catalogPageInfo.total}
+                canLoadMore={category !== 'All Products'
+                  ? searchPageInfo.page < searchPageInfo.pages
+                  : catalogPageInfo.page < catalogPageInfo.pages}
+                error={category !== 'All Products' ? searchError : catalogError}
+                onRetry={() => category !== 'All Products'
+                  ? setSearchRetry((retry) => retry + 1)
+                  : setCatalogRetry((retry) => retry + 1)}
+                comparison={comparison}
+                wishlist={wishlist}
+                isCartReady={!authLoading}
+                onSortChange={setSortBy}
+                onClearSearch={() => setSearch('')}
+                onClearDeals={() => setDealsOnly(false)}
+                onCompare={() => setCompareOpen(true)}
+                onClearComparison={() => comparison.forEach((id) => toggleCompare(id))}
+                onLove={toggleWishlist}
+                onCompareProduct={toggleCompare}
+                onAdd={addProduct}
+                onOpen={openProduct}
+                onLoadMore={loadMoreProducts}
+              />
+            </>}
 
             <section className="trust-row">
               <div><span className="trust-icon"><Truck size={17} /></span><span><b>Delivery across Bangladesh</b><small>No delivery fee is added to order totals.</small></span></div>
@@ -722,6 +784,7 @@ function App() {
           slides={carouselSlides}
           categories={availableCategories.filter((item) => item !== 'All Products')}
           onSaved={saveCarouselSlides}
+          onCategoriesSaved={setHomeCategories}
           onNotify={notify}
           onUploadImage={(file) => uploadAdminImage(file, token)}
           onBackToStore={() => {
@@ -740,9 +803,9 @@ function App() {
         <StoreFooter onSelectNav={selectNav} onNavigatePolicy={navigatePolicy} />
       </div>
 
-      <AnimatePresence>{cartOpen && <CartDrawer cart={cart} subtotal={subtotal} onClose={() => setCartOpen(false)} onQuantity={changeQuantity} onCheckout={() => { setCartOpen(false); setCheckoutOpen(true); }} />}</AnimatePresence>
+      <AnimatePresence>{cartOpen && <CartDrawer cart={activeCart} subtotal={subtotal} onClose={() => setCartOpen(false)} onQuantity={changeQuantity} onCheckout={() => { setCartOpen(false); setCheckoutOpen(true); }} />}</AnimatePresence>
       <AnimatePresence>{compareOpen && <CompareModal items={catalog.filter((product) => comparison.includes(product.id))} onClose={() => setCompareOpen(false)} onRemove={toggleCompare} />}</AnimatePresence>
-      <AnimatePresence>{checkoutOpen && <CheckoutModal cart={cart} subtotal={subtotal} token={token} onClose={() => setCheckoutOpen(false)} onSignIn={() => { setCheckoutOpen(false); navigateToAuth('login'); }} onComplete={(order) => { clearCart(); setCheckoutOpen(false); setActiveNav('orders'); setTracking(order.code); setOrderCount((count) => count + 1); notify(`Order ${order.code} placed for ${formatPrice(order.total)}.`); }} onError={notify} />}</AnimatePresence>
+      <AnimatePresence>{checkoutOpen && <CheckoutModal cart={activeCart} subtotal={subtotal} token={token} onClose={() => setCheckoutOpen(false)} onSignIn={() => { setCheckoutOpen(false); navigateToAuth('login'); }} onComplete={(order) => { clearCart(); setCheckoutOpen(false); setActiveNav('orders'); setTracking(order.code); setOrderCount((count) => count + 1); notify(`Order ${order.code} placed for ${formatPrice(order.total)}.`); }} onError={notify} />}</AnimatePresence>
       <AnimatePresence>{toast && <motion.div className="toast" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 15 }}><Check size={16} />{toast}</motion.div>}</AnimatePresence>
     </div>
   );
@@ -810,8 +873,8 @@ function FixedSidebar({
 }
 
 function Navbar({
-  activeNav, category, categories: categoryNames, categoryError, mobileNavOpen, search, searchOpen, suggestions, orderCount, isAdmin,
-  cartCount, theme, user, onToggleMenu, onSelectNav, onSelectCategory, onSubmitSearch,
+  activeNav, mobileNavOpen, search, searchOpen, suggestions, orderCount, isAdmin,
+  cartCount, theme, user, onToggleMenu, onSelectNav, onSubmitSearch,
   onSearchChange, onSearchFocus, onSearchBlur, onClearSearch, onSuggestionSelect,
   onToggleTheme, onOpenAccount, onOpenCart,
 }) {
@@ -842,14 +905,10 @@ function Navbar({
           </button>
           : <button className="header-login-button" type="button" onClick={onOpenAccount}>Login <ArrowRight size={14} /></button>}
         <button className="bag-button" onClick={onOpenCart} aria-label={`Shopping bag, ${cartCount} items`}>
-          <ShoppingCart size={18} /><span>Bag</span><b>{cartCount}</b>
+          <ShoppingCart size={18} fill="currentColor" /><span>Bag</span><b aria-label={`${cartCount} items`}>{cartCount}</b>
         </button>
       </div>
     </div>
-    <nav className="header-category-nav" aria-label="Shop categories">
-      {categoryNames.map((item) => { const Icon = categoryIcon(item); return <button key={item} className={activeNav === 'shop' && category === item ? 'header-category active' : 'header-category'} onClick={() => onSelectCategory(item)}><Icon size={15} />{item}</button>; })}
-      {categoryError && <span className="category-load-note" role="status">Category list is temporarily unavailable.</span>}
-    </nav>
   </header>;
 }
 
@@ -919,9 +978,9 @@ function DiscountCarousel({ slides, loading, error, onRetry, onAction, canEdit =
 }
 
 function ProductSection({
-  products: catalog, categories: categoryNames, category, search, sortBy, dealsOnly, loading, searchLoading, loadingMore, loadMoreError,
-  totalProducts, canLoadMore, error, onRetry,
-  comparison, wishlist, onCategoryChange, onSortChange, onClearSearch, onClearDeals,
+  products: catalog, category, search, sortBy, dealsOnly, loading, searchLoading, loadingMore, loadMoreError,
+  totalProducts, canLoadMore, error, onRetry, isCartReady,
+  comparison, wishlist, onSortChange, onClearSearch, onClearDeals,
   onCompare, onClearComparison, onLove, onCompareProduct, onAdd, onOpen, onLoadMore,
 }) {
   return <section className="discover-section" id="discover">
@@ -930,9 +989,6 @@ function ProductSection({
       <span className="catalog-count">{catalog.length}{!dealsOnly && totalProducts > catalog.length ? ` of ${totalProducts}` : ''} {catalog.length === 1 ? 'find' : 'finds'}</span>
     </div>
     <div className="product-toolbar">
-      <div className="category-pills">
-        {categoryNames.map((item) => { const Icon = categoryIcon(item); return <button key={item} className={category === item ? 'category-pill active' : 'category-pill'} aria-pressed={category === item} onClick={() => onCategoryChange(item)}><Icon size={14} />{item}</button>; })}
-      </div>
       <div className="product-toolbar-controls">
         {search && <span className="active-search-indicator">Search: <b>{search}</b><button aria-label="Clear search" onClick={onClearSearch}><X size={13} /></button></span>}
         {dealsOnly && <span className="active-search-indicator deals-indicator">Discounted <button aria-label="Clear discount filter" onClick={onClearDeals}><X size={13} /></button></span>}
@@ -954,7 +1010,7 @@ function ProductSection({
     {loading && !catalog.length && <div className="catalog-state"><span className="loading-dot" /><b>Finding the good stuff…</b></div>}
     {error && !loading && <div className="catalog-state catalog-error" role="alert"><b>We couldn’t refresh the {search || category !== 'All Products' ? 'results' : 'catalog'}.</b><span>{error}{catalog.length ? ' Showing the available products for now.' : ''}</span><button className="button button-outline" type="button" onClick={onRetry}>Try again</button></div>}
     {(!!catalog.length || loading || loadingMore) && <div className="product-grid">
-      {catalog.map((product, index) => <ProductCard key={product.id} product={product} index={index} isLoved={wishlist.includes(product.id)} isCompared={comparison.includes(product.id)} onLove={() => onLove(product.id)} onCompare={() => onCompareProduct(product.id)} onAdd={() => onAdd(product)} onOpen={() => onOpen(product)} />)}
+      {catalog.map((product, index) => <ProductCard key={product.id} product={product} index={index} isLoved={wishlist.includes(product.id)} isCompared={comparison.includes(product.id)} isCartReady={isCartReady} onLove={() => onLove(product.id)} onCompare={() => onCompareProduct(product.id)} onAdd={() => onAdd(product)} onOpen={() => onOpen(product)} />)}
       {Array.from({ length: loadingMore ? 4 : loading && !catalog.length ? 8 : loading ? 4 : 0 }, (_, index) => <ProductCardSkeleton key={`skeleton-${index}`} />)}
     </div>}
     {!catalog.length && !loading && !error && <div className="empty-search"><Search size={25} /><b>No little treasures found</b><span>Try another search, category, or sort.</span></div>}
@@ -968,79 +1024,59 @@ function ProductSection({
   </section>;
 }
 
-function HomeFeatured({ products: catalog, wishlist, comparison, onLove, onCompare, onAdd, onOpen }) {
-  const topRated = catalog.filter((product) => Number(product.rating) > 0)
-    .sort((left, right) => Number(right.rating) - Number(left.rating)).slice(0, 4);
-  const discounted = catalog.filter((product) => productDiscountPercent(product) > 0)
-    .sort((left, right) => productDiscountPercent(right) - productDiscountPercent(left)).slice(0, 4);
-  const renderCards = (items) => items.map((product, index) => <ProductCard
-    key={product.id}
-    product={product}
-    index={index}
-    isLoved={wishlist.includes(product.id)}
-    isCompared={comparison.includes(product.id)}
-    onLove={() => onLove(product.id)}
-    onCompare={() => onCompare(product.id)}
-    onAdd={() => onAdd(product)}
-    onOpen={() => onOpen(product)}
-  />);
+function HomeFeatured({ products: catalog, wishlist, comparison, isCartReady, onLove, onCompare, onAdd, onOpen }) {
+  const featured = [...catalog]
+    .filter((product) => Number(product.rating) > 0 || Number(product.reviews) > 0)
+    .sort((left, right) => Number(right.rating) - Number(left.rating)
+      || Number(right.reviews) - Number(left.reviews))
+    .slice(0, 12);
   return <section className="home-featured" aria-label="Featured products">
     <div className="home-featured-panel">
       <div className="section-heading"><div><div className="eyebrow"><span /> CUSTOMER FAVOURITES</div><h2>Top rated products</h2></div></div>
-      {topRated.length ? <div className="product-grid home-featured-grid">{renderCards(topRated)}</div>
-        : <p className="home-section-empty">Approved customer ratings will appear here as reviews are published.</p>}
-    </div>
-    <div className="home-featured-panel">
-      <div className="section-heading"><div><div className="eyebrow"><span /> CURRENT SAVINGS</div><h2>Discounted products</h2></div></div>
-      {discounted.length ? <div className="product-grid home-featured-grid">{renderCards(discounted)}</div>
-        : <p className="home-section-empty">There are no discounted products at the moment.</p>}
+      {featured.length ? <div className="home-featured-grid" aria-label="Top-rated products">
+        {featured.map((product, index) => <ProductCard
+          key={product.id}
+          product={product}
+          index={index}
+          isLoved={wishlist.includes(product.id)}
+          isCompared={comparison.includes(product.id)}
+          isCartReady={isCartReady}
+          onLove={() => onLove(product.id)}
+          onCompare={() => onCompare(product.id)}
+          onAdd={() => onAdd(product)}
+          onOpen={() => onOpen(product)}
+        />)}
+      </div> : <p className="home-section-empty">Approved customer ratings will appear here as reviews are published.</p>}
     </div>
   </section>;
 }
 
-function PersonalizedCategories({ token, onOpen, onAdd, onSignIn, onSelectCategory }) {
-  const [groups, setGroups] = useState([]);
-  const [personalized, setPersonalized] = useState(false);
-  const [loading, setLoading] = useState(Boolean(token));
-  const [error, setError] = useState('');
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    if (!token) {
-      setGroups([]);
-      setPersonalized(false);
-      setLoading(false);
-      return undefined;
-    }
-    let active = true;
-    setLoading(true);
-    setError('');
-    apiRequest('/storefront/recommendations', { token })
-      .then((result) => {
-        if (!active) return;
-        setGroups(result.categories || []);
-        setPersonalized(result.personalized === true);
-      })
-      .catch((requestError) => { if (active) setError(requestError.message); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [retry, token]);
-
-  return <section className="popular-categories-section">
-    <div className="section-heading"><div><div className="eyebrow"><span /> {personalized ? 'BASED ON YOUR ORDERS' : 'POPULAR IN THE SHOP'}</div><h2>Popular Categories for You</h2></div></div>
-    {!token && <div className="personalized-state"><p>Sign in to get category picks based on your orders.</p><button className="button button-outline" onClick={onSignIn}>Sign in to personalize</button></div>}
-    {token && loading && <div className="data-state" role="status"><span className="loading-spinner" /> Finding categories for you…</div>}
-    {token && error && !loading && <div className="data-state data-state-error" role="alert"><span>{error}</span><button className="button button-outline" onClick={() => setRetry((count) => count + 1)}>Try again</button></div>}
-    {token && !loading && !error && !groups.some((group) => group.items?.length) && <p className="home-section-empty">There are not enough products to build recommendations yet.</p>}
-    {token && !loading && !error && groups.filter((group) => group.items?.length).map((group) => <div className="popular-category-group" key={group.category}>
-      <div className="popular-category-heading"><h3>{displayCategoryName(group.category)}</h3><button onClick={() => onSelectCategory(group.category)}>Shop category <ArrowRight size={14} /></button></div>
-      <div className="popular-category-products">{group.items.slice(0, 4).map((rawProduct) => {
-        const product = productFromApi(rawProduct);
-        return <article className="popular-category-product" key={product.id}>
-          <button className="popular-product-open" onClick={() => onOpen(product)}><img src={product.image} alt={product.name} loading="lazy" /><span><b>{product.name}</b><small>{formatPrice(product.price)}</small></span></button>
-          <button className="popular-product-add" onClick={() => onAdd(product)} disabled={!product.stock}>Add to bag</button>
-        </article>;
-      })}</div>
-    </div>)}
+function HomeCategoryCarousel({ categories, loading, error, onRetry, onSelectCategory }) {
+  const visibleCategories = categories.filter((item) => item.visible);
+  if (!visibleCategories.length && !loading && !error) return null;
+  return <section className="home-categories" aria-label="Shop by category">
+    <div className="section-heading">
+      <div><div className="eyebrow"><span /> FIND YOUR FAVOURITE</div><h2>Shop by category</h2></div>
+      <span className="category-carousel-hint">Swipe to explore <ArrowRight size={13} /></span>
+    </div>
+    {loading && !visibleCategories.length && <div className="data-state" role="status"><span className="loading-spinner" /> Loading categories…</div>}
+    {error && !visibleCategories.length && <div className="data-state data-state-error" role="alert">
+      <span>Categories couldn’t be loaded.</span>
+      <button className="button button-outline" type="button" onClick={onRetry}>Try again</button>
+    </div>}
+    {!!visibleCategories.length && <div className="home-category-track">
+      {visibleCategories.map((item) => <button
+        className="home-category-card"
+        key={item.category}
+        type="button"
+        onClick={() => onSelectCategory(item.category)}
+        aria-label={`Shop ${item.title}`}
+      >
+        {item.image && <img src={item.image} alt="" loading="lazy" />}
+        <span className="home-category-shade" />
+        <span className="home-category-title">{item.title}</span>
+      </button>)}
+    </div>}
   </section>;
 }
 
@@ -1051,8 +1087,11 @@ function ProductCardSkeleton() {
   </div>;
 }
 
-function ProductCard({ product, index, isLoved, isCompared, onLove, onCompare, onAdd, onOpen }) {
+function ProductCard({ product, index, isLoved, isCompared, isCartReady = true, onLove, onCompare, onAdd, onOpen }) {
   const [mediaIndex, setMediaIndex] = useState(0);
+  const savedCartQuantity = useSelector((state) => state.commerce.cart
+    .find((item) => item.id === product.id)?.quantity || 0);
+  const cartQuantity = isCartReady ? savedCartQuantity : 0;
   const media = productMediaFrom(product);
   const discount = productDiscountPercent(product);
   const activeMedia = media[mediaIndex];
@@ -1091,7 +1130,9 @@ function ProductCard({ product, index, isLoved, isCompared, onLove, onCompare, o
       </div>
       <div className="product-price-row"><strong className="product-price">{formatPrice(product.price)}</strong>{product.oldPrice > product.price && <del>{formatPrice(product.oldPrice)}</del>}</div>
       <div className="product-card-actions">
-        <button className="add-to-cart-button" type="button" onClick={onAdd}><Plus size={15} /> Add to cart</button>
+        <button className="add-to-cart-button" type="button" onClick={onAdd} aria-label={`${product.name}, ${cartQuantity} in bag. Add one more.`}>
+          <Plus size={15} /> {cartQuantity ? `In bag · ${cartQuantity}` : 'Add to bag'}
+        </button>
         <button className="view-details-button" type="button" onClick={onOpen}>Details <ArrowRight size={14} /></button>
       </div>
     </div>
@@ -1674,10 +1715,11 @@ function AdminProductForm({ product, categorySchemas, onUploadImage, onCancel, o
 }
 
 function CarouselManagerPage({
-  token, slides: storefrontSlides, onSaved, onNotify, onUploadImage,
+  token, slides: storefrontSlides, onSaved, onCategoriesSaved, onNotify, onUploadImage,
   onBackToStore, onBackToAdmin, categories,
 }) {
   const [slides, setSlides] = useState(storefrontSlides);
+  const [managerTab, setManagerTab] = useState('banners');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploadingId, setUploadingId] = useState('');
@@ -1785,7 +1827,16 @@ function CarouselManagerPage({
         <button className="button button-dark" type="button" onClick={onBackToAdmin}><LayoutDashboard size={15} /> Back to Admin</button>
       </div>
     </div>
-    {loading ? <div className="carousel-manager-loading"><span className="loading-dot" /> Loading saved slides…</div> : <form className="carousel-manager-form" onSubmit={saveSlides}>
+    <div className="home-manager-tabs" role="tablist" aria-label="Homepage content">
+      <button type="button" role="tab" aria-selected={managerTab === 'banners'} className={managerTab === 'banners' ? 'active' : ''} onClick={() => setManagerTab('banners')}>Promotional banners</button>
+      <button type="button" role="tab" aria-selected={managerTab === 'categories'} className={managerTab === 'categories' ? 'active' : ''} onClick={() => setManagerTab('categories')}>Category carousel</button>
+    </div>
+    {managerTab === 'categories' ? <HomeCategoryManager
+      token={token}
+      onNotify={onNotify}
+      onUploadImage={onUploadImage}
+      onSaved={onCategoriesSaved}
+    /> : loading ? <div className="carousel-manager-loading"><span className="loading-dot" /> Loading saved slides…</div> : <form className="carousel-manager-form" onSubmit={saveSlides}>
       <div className="carousel-manager-summary">
         <div><b>{slides.length} / {MAX_PROMO_SLIDES}</b><span>slides · <b>{slides.filter((slide) => slide.active).length}</b> active on storefront</span></div>
         <button className="button button-outline" type="button" onClick={addSlide} disabled={slides.length >= MAX_PROMO_SLIDES}><Plus size={15} /> Add slide</button>
@@ -1860,6 +1911,119 @@ function CarouselManagerPage({
       </div>
     </form>}
   </section>;
+}
+
+function HomeCategoryManager({ token, onNotify, onUploadImage, onSaved }) {
+  const [categories, setCategories] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [uploadingCategory, setUploadingCategory] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError('');
+    apiRequest('/admin/home-categories', { token })
+      .then(({ categories: result }) => { if (active) setCategories(result); })
+      .catch((requestError) => {
+        if (active) {
+          setError(requestError.message);
+          onNotify(requestError.message);
+        }
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [token]);
+
+  const updateCategory = (categoryName, changes) => setCategories((current) => current.map((item) => (
+    item.category === categoryName ? { ...item, ...changes } : item
+  )));
+  const moveCategory = (index, direction) => setCategories((current) => {
+    const destination = index + direction;
+    if (destination < 0 || destination >= current.length) return current;
+    const next = [...current];
+    [next[index], next[destination]] = [next[destination], next[index]];
+    return next.map((item, order) => ({ ...item, order }));
+  });
+  const uploadCategoryImage = async (category, file, input) => {
+    if (!file) return;
+    setUploadingCategory(category);
+    setError('');
+    try {
+      const { url } = await onUploadImage(file);
+      updateCategory(category, { image: url });
+      onNotify(`${category} image uploaded.`);
+    } catch (uploadError) {
+      setError(uploadError.message);
+      onNotify(uploadError.message);
+    } finally {
+      setUploadingCategory('');
+      input.value = '';
+    }
+  };
+  const saveCategories = async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    setError('');
+    try {
+      const { categories: saved } = await apiRequest('/admin/home-categories', {
+        method: 'PUT',
+        token,
+        body: JSON.stringify({
+          categories: categories.map((item, order) => ({ ...item, order })),
+        }),
+      });
+      setCategories(saved);
+      onSaved(saved);
+      onNotify('Homepage categories saved.');
+    } catch (saveError) {
+      setError(saveError.message);
+      onNotify(saveError.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) return <div className="carousel-manager-loading"><span className="loading-dot" /> Loading category settings…</div>;
+  return <form className="carousel-manager-form" onSubmit={saveCategories}>
+    <div className="carousel-manager-summary">
+      <div><b>{categories.length}</b><span>categories · <b>{categories.filter((item) => item.visible).length}</b> visible on storefront</span></div>
+    </div>
+    {!categories.length && <p className="home-section-empty">Create a product category first to manage it here.</p>}
+    {categories.map((item, index) => <article className={`carousel-editor-card home-category-editor ${item.visible ? '' : 'is-inactive'}`} key={item.category}>
+      <div className="carousel-editor-card-heading">
+        <div><span className="carousel-slide-number">{String(index + 1).padStart(2, '0')}</span><div><h2>{item.title}</h2><small>{item.visible ? 'Shown on storefront' : 'Hidden from storefront'}</small></div></div>
+        <div className="carousel-editor-order">
+          <button type="button" className="icon-button" aria-label={`Move ${item.category} up`} disabled={index === 0} onClick={() => moveCategory(index, -1)}><ChevronUp size={17} /></button>
+          <button type="button" className="icon-button" aria-label={`Move ${item.category} down`} disabled={index === categories.length - 1} onClick={() => moveCategory(index, 1)}><ChevronDown size={17} /></button>
+        </div>
+      </div>
+      <div className="home-category-editor-layout">
+        <div className="carousel-editor-fields">
+          <label>Category<input value={item.category} readOnly /></label>
+          <label>Display title<input value={item.title} maxLength={120} required onChange={(event) => updateCategory(item.category, { title: event.target.value })} /></label>
+          <label>Background image URL<input type="url" value={item.image} onChange={(event) => updateCategory(item.category, { image: event.target.value })} placeholder="https://…/category.webp" /></label>
+          <label className="product-visible-toggle"><input type="checkbox" checked={item.visible} onChange={(event) => updateCategory(item.category, { visible: event.target.checked })} /> Show this category on the storefront</label>
+          <label className="admin-file-input carousel-image-upload"><Upload size={15} /> {uploadingCategory === item.category ? 'Uploading image…' : 'Upload background to Cloudinary'}
+            <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" disabled={uploadingCategory === item.category} onChange={(event) => uploadCategoryImage(item.category, event.target.files?.[0], event.currentTarget)} />
+          </label>
+        </div>
+        <div className="carousel-editor-preview-wrap">
+          <span className="carousel-preview-label">CATEGORY PREVIEW</span>
+          <div className="home-category-admin-preview">
+            {item.image && <img src={item.image} alt="" />}
+            <span>{item.title || item.category}</span>
+          </div>
+        </div>
+      </div>
+    </article>)}
+    {error && <p className="form-error" role="alert">{error}</p>}
+    <div className="carousel-manager-savebar">
+      <span><ShieldCheck size={15} /> Images, titles, visibility and order control the storefront carousel.</span>
+      <button className="button button-dark" type="submit" disabled={saving || Boolean(uploadingCategory)}>{saving ? 'Saving categories…' : 'Save categories'} <Check size={15} /></button>
+    </div>
+  </form>;
 }
 
 function Metric({ label, value, change, icon: Icon }) {
