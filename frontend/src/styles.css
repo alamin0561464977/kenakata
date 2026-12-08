@@ -5739,7 +5739,7 @@ img {
 .fixed-sidebar.is-collapsed .sidebar-brand .brand-logo {
   width: 34px;
   height: 34px;
-  object-fit: cover;
+  object-fit: contain;
   object-position: left center;
 }
 
@@ -6505,9 +6505,11 @@ img {
 }
 
 .auth-brand .brand-logo {
-  width: 210px;
-  height: 58px;
-  filter: brightness(0) invert(1);
+  width: 112px;
+  height: 70px;
+  border-radius: 8px;
+  padding: 4px;
+  background: #fff;
 }
 
 .auth-brand-mark {
