@@ -24,6 +24,7 @@ import {
 } from './store';
 import {
   apiRequest,
+  apiRequestWithRetry,
   carouselSlidesFromApi,
   DEFAULT_CAROUSEL_SLIDES,
   productDiscountPercent,
@@ -44,6 +45,12 @@ import {
 const BATCH_SIZE = PRODUCT_BATCH_SIZE;
 const MAX_PROMO_SLIDES = 3;
 const CORE_CATEGORIES = ['Electronics', 'Cosmetics', 'Beauty', 'Toys'];
+const CORE_CATEGORY_IMAGES = {
+  Electronics: 'https://images.unsplash.com/photo-1498049794561-7780e7231661?auto=format&fit=crop&w=480&q=80',
+  Cosmetics: 'https://images.unsplash.com/photo-1596462502278-27bfdc403348?auto=format&fit=crop&w=480&q=80',
+  Beauty: 'https://images.unsplash.com/photo-1556228578-0d85b1a4d571?auto=format&fit=crop&w=480&q=80',
+  Toys: 'https://images.unsplash.com/photo-1599623560574-39d485900c95?auto=format&fit=crop&w=480&q=80',
+};
 const navItems = [
   { id: 'shop', label: 'Shop', icon: ShoppingBag },
   { id: 'orders', label: 'My orders', icon: Package },
@@ -99,9 +106,7 @@ function App() {
   const toggleCompare = useCallback((id) => dispatch(toggleCompareAction(id)), [dispatch]);
   const cartCount = () => activeCart.reduce((sum, item) => sum + item.quantity, 0);
   const [liveProducts, setLiveProducts] = useState(null);
-  const [catalogRetry, setCatalogRetry] = useState(0);
   const [searchError, setSearchError] = useState('');
-  const [searchRetry, setSearchRetry] = useState(0);
   const [catalogPageInfo, setCatalogPageInfo] = useState({ page: 1, pages: 1, total: 0 });
   const [serverCategories, setServerCategories] = useState([]);
   const [serverSearchProducts, setServerSearchProducts] = useState(null);
@@ -111,11 +116,9 @@ function App() {
   const [loadMoreError, setLoadMoreError] = useState('');
   const [carouselLoading, setCarouselLoading] = useState(true);
   const [carouselError, setCarouselError] = useState('');
-  const [carouselRetry, setCarouselRetry] = useState(0);
   const [homeCategories, setHomeCategories] = useState([]);
   const [homeCategoriesLoading, setHomeCategoriesLoading] = useState(true);
   const [homeCategoriesError, setHomeCategoriesError] = useState('');
-  const [homeCategoriesRetry, setHomeCategoriesRetry] = useState(0);
   const [categoryError, setCategoryError] = useState('');
   const [activeNav, setActiveNav] = useState('shop');
   const [carouselSlides, setCarouselSlides] = useState(DEFAULT_CAROUSEL_SLIDES);
@@ -123,6 +126,7 @@ function App() {
   const [sortBy, setSortBy] = useState('featured');
   const [dealsOnly, setDealsOnly] = useState(false);
   const [search, setSearch] = useState('');
+  const [searchSubmitCount, setSearchSubmitCount] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
   const [orderCount, setOrderCount] = useState(0);
   const [cartOpen, setCartOpen] = useState(false);
@@ -136,13 +140,18 @@ function App() {
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [policyPage, setPolicyPage] = useState('');
   const activeCatalogQuery = useRef('');
+  const handledSearchSubmit = useRef(0);
 
   const catalogQuery = useQuery({
-    queryKey: ['products', 'catalog', BATCH_SIZE, catalogRetry],
+    queryKey: ['products', 'catalog', BATCH_SIZE],
     queryFn: async ({ signal }) => productPageFromApi(await apiRequest(
       `/products?page=1&limit=${BATCH_SIZE}`,
       { signal },
     ), 1),
+    retry: (failureCount, error) => {
+      const status = error.response?.status;
+      return failureCount < 2 && (!status || status === 429 || status >= 500);
+    },
   });
   const catalogLoading = catalogQuery.isLoading;
   const catalogError = catalogQuery.error?.message || '';
@@ -171,7 +180,8 @@ function App() {
 
   useEffect(() => {
     let active = true;
-    apiRequest('/products/categories')
+    const controller = new AbortController();
+    apiRequestWithRetry('/products/categories', { signal: controller.signal })
       .then(({ categories: result }) => {
         if (active) {
           setServerCategories(result);
@@ -181,14 +191,15 @@ function App() {
       .catch((error) => {
         if (active) setCategoryError(error.message);
       });
-    return () => { active = false; };
-  }, [catalogRetry]);
+    return () => { active = false; controller.abort(); };
+  }, []);
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     setCarouselLoading(true);
     setCarouselError('');
-    apiRequest('/storefront/carousel')
+    apiRequestWithRetry('/storefront/carousel', { signal: controller.signal })
       .then(({ slides }) => {
         if (active) setCarouselSlides(carouselSlidesFromApi(slides).filter((slide) => slide.active));
       })
@@ -199,14 +210,15 @@ function App() {
         }
       })
       .finally(() => { if (active) setCarouselLoading(false); });
-    return () => { active = false; };
-  }, [carouselRetry]);
+    return () => { active = false; controller.abort(); };
+  }, []);
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     setHomeCategoriesLoading(true);
     setHomeCategoriesError('');
-    apiRequest('/storefront/home-categories')
+    apiRequestWithRetry('/storefront/home-categories', { signal: controller.signal })
       .then(({ categories: result }) => {
         if (active) setHomeCategories(result);
       })
@@ -214,12 +226,14 @@ function App() {
         if (active) setHomeCategoriesError(error.message);
       })
       .finally(() => { if (active) setHomeCategoriesLoading(false); });
-    return () => { active = false; };
-  }, [homeCategoriesRetry]);
+    return () => { active = false; controller.abort(); };
+  }, []);
 
   useEffect(() => {
     const query = search.trim();
     const selectedCategory = category === 'All Products' ? '' : category;
+    const submitted = searchSubmitCount !== handledSearchSubmit.current;
+    if (submitted) handledSearchSubmit.current = searchSubmitCount;
     if (!query && !selectedCategory) {
       setServerSearchProducts(null);
       setSearchPageInfo({ page: 1, pages: 1, total: 0 });
@@ -228,6 +242,7 @@ function App() {
       return undefined;
     }
     let active = true;
+    const controller = new AbortController();
     setSearchPageInfo({ page: 1, pages: 1, total: 0 });
     setSearchLoading(true);
     setSearchError('');
@@ -236,7 +251,7 @@ function App() {
       const params = new URLSearchParams({ page: '1', limit: String(BATCH_SIZE) });
       if (query) params.set('q', query);
       if (selectedCategory) params.set('category', selectedCategory);
-      apiRequest(`/products?${params.toString()}`)
+      apiRequestWithRetry(`/products?${params.toString()}`, { signal: controller.signal })
         .then((result) => {
           if (!active) return;
           const page = productPageFromApi(result, 1);
@@ -251,9 +266,9 @@ function App() {
           }
         })
         .finally(() => { if (active) setSearchLoading(false); });
-    }, 250);
-    return () => { active = false; clearTimeout(timer); };
-  }, [search, category, searchRetry]);
+    }, submitted ? 0 : 250);
+    return () => { active = false; clearTimeout(timer); controller.abort(); };
+  }, [search, category, searchSubmitCount]);
 
   useEffect(() => {
     if (!token) {
@@ -315,7 +330,7 @@ function App() {
     const descriptionContent = selectedProduct
       ? `${selectedProduct.name} from Bazar Max. Shop daily essentials and more with reliable delivery across Bangladesh.`
       : activeNav === 'shop'
-        ? 'Shop daily essentials and more at Bazar Max Bangladesh. Find the best deals with secure checkout and reliable delivery across Bangladesh.'
+        ? 'Discover daily essentials, dependable delivery across Bangladesh, and hand-picked deals at Bazar Max. Shop better every day.'
         : 'Explore Bazar Max online shopping in Bangladesh, with secure checkout and reliable delivery.';
     const description = document.querySelector('meta[name="description"]');
     if (description) description.content = descriptionContent;
@@ -523,6 +538,7 @@ function App() {
     leaveAdminRoute();
     setActiveNav('shop');
     setSearchOpen(false);
+    setSearchSubmitCount((count) => count + 1);
     setTimeout(() => document.getElementById('discover')?.scrollIntoView({ behavior: 'smooth' }), 0);
   };
   const handleCampaignAction = (slide) => {
@@ -555,7 +571,7 @@ function App() {
     setLoadingMore(true);
     setLoadMoreError('');
     try {
-      const result = await apiRequest(`/products?${params.toString()}`);
+      const result = await apiRequestWithRetry(`/products?${params.toString()}`);
       if (queryKey !== activeCatalogQuery.current) return;
       const page = productPageFromApi(result, nextPage);
       const nextProducts = page.items.map(productFromApi);
@@ -664,7 +680,7 @@ function App() {
         />
 
         <main>
-        {productRouteLoading && <div className="route-loading" role="status" aria-live="polite"><span className="loading-spinner" /> Loading product details…</div>}
+        {productRouteLoading && <div className="route-loading" role="status" aria-live="polite"><BrandLoadingIndicator label="Loading product details…" /></div>}
         {activeNav === 'shop' && selectedProduct && <ProductDetailsPage
           key={selectedProduct.slug}
           product={selectedProduct}
@@ -693,7 +709,6 @@ function App() {
                 totalProducts={search.trim() || category !== 'All Products' ? searchPageInfo.total : catalogPageInfo.total}
                 canLoadMore={searchPageInfo.page < searchPageInfo.pages}
                 error={searchError}
-                onRetry={() => setSearchRetry((retry) => retry + 1)}
                 comparison={comparison}
                 wishlist={wishlist}
                 isCartReady={!authLoading}
@@ -709,24 +724,21 @@ function App() {
                 onLoadMore={loadMoreProducts}
               />
             ) : <>
+              <HomeCategoryCarousel
+                categories={homeCategories}
+                products={catalog}
+                category={category}
+                loading={homeCategoriesLoading}
+                error={homeCategoriesError || categoryError}
+                onSelectCategory={selectCategory}
+              />
               <DiscountCarousel
                 slides={carouselSlides}
                 loading={carouselLoading}
                 error={carouselError}
-                onRetry={() => setCarouselRetry((retry) => retry + 1)}
                 onAction={handleCampaignAction}
                 canEdit={isAdmin}
                 onEdit={openCarouselManager}
-              />
-              <HomeCategoryCarousel
-                categories={homeCategories}
-                loading={homeCategoriesLoading}
-                error={homeCategoriesError || categoryError}
-                onRetry={() => {
-                  setHomeCategoriesRetry((retry) => retry + 1);
-                  setCatalogRetry((retry) => retry + 1);
-                }}
-                onSelectCategory={selectCategory}
               />
               <HomeFeatured products={catalog} wishlist={wishlist} comparison={comparison} isCartReady={!authLoading}
                 onLove={toggleWishlist} onCompare={toggleCompare} onAdd={addProduct} onOpen={openProduct} />
@@ -745,9 +757,6 @@ function App() {
                   ? searchPageInfo.page < searchPageInfo.pages
                   : catalogPageInfo.page < catalogPageInfo.pages}
                 error={category !== 'All Products' ? searchError : catalogError}
-                onRetry={() => category !== 'All Products'
-                  ? setSearchRetry((retry) => retry + 1)
-                  : setCatalogRetry((retry) => retry + 1)}
                 comparison={comparison}
                 wishlist={wishlist}
                 isCartReady={!authLoading}
@@ -925,7 +934,7 @@ function Navbar({
   </header>;
 }
 
-function DiscountCarousel({ slides, loading, error, onRetry, onAction, canEdit = false, onEdit }) {
+function DiscountCarousel({ slides, loading, error, onAction, canEdit = false, onEdit }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   useEffect(() => {
@@ -977,8 +986,8 @@ function DiscountCarousel({ slides, loading, error, onRetry, onAction, canEdit =
         })}
       </div>
     </div>
-    {loading && <p className="carousel-fetch-status" role="status"><span className="loading-dot" /> Updating promotions…</p>}
-    {error && !loading && <p className="carousel-fetch-status carousel-fetch-error" role="alert">Showing saved promotions. <button type="button" onClick={onRetry}>Retry</button></p>}
+    {loading && <p className="carousel-fetch-status" role="status"><BrandLoadingIndicator label="Updating promotions…" /></p>}
+    {error && !loading && <p className="carousel-fetch-status carousel-fetch-error" role="alert">Showing saved promotions. {error}</p>}
     {canEdit && <button className="promo-edit" type="button" onClick={onEdit}><Pencil size={14} /> Edit carousel</button>}
     {slides.length > 1 && <>
       <button className="promo-arrow promo-prev" aria-label="Previous promotion" onClick={() => showSlide(activeIndex - 1)}><ChevronLeft size={20} /></button>
@@ -992,7 +1001,7 @@ function DiscountCarousel({ slides, loading, error, onRetry, onAction, canEdit =
 
 function ProductSection({
   products: catalog, category, search, sortBy, dealsOnly, loading, searchLoading, loadingMore, loadMoreError,
-  totalProducts, canLoadMore, error, onRetry, isCartReady,
+  totalProducts, canLoadMore, error, isCartReady,
   comparison, wishlist, onSortChange, onClearSearch, onClearDeals,
   onCompare, onClearComparison, onLove, onCompareProduct, onAdd, onOpen, onLoadMore,
 }) {
@@ -1020,14 +1029,14 @@ function ProductSection({
         : totalProducts > catalog.length ? `Showing ${catalog.length} of ${totalProducts} finds` : 'Shop all finds'}</span>
       <span>{searchLoading ? <><span className="loading-dot" /> Updating results…</> : loading ? <><span className="loading-dot" /> Updating from the shop…</> : 'Thoughtfully picked for you'}</span>
     </div>
-    {loading && !catalog.length && <div className="catalog-state"><span className="loading-dot" /><b>Finding the good stuff…</b></div>}
-    {error && !loading && <div className="catalog-state catalog-error" role="alert"><b>We couldn’t refresh the {search || category !== 'All Products' ? 'results' : 'catalog'}.</b><span>{error}{catalog.length ? ' Showing the available products for now.' : ''}</span><button className="button button-outline" type="button" onClick={onRetry}>Try again</button></div>}
-    {(!!catalog.length || loading || loadingMore) && <div className="product-grid">
+    {(loading || searchLoading) && !catalog.length && <div className="catalog-state" role="status" aria-live="polite"><BrandLoadingIndicator label={searchLoading ? 'Searching for your finds…' : 'Finding the good stuff…'} /></div>}
+    {error && !loading && <div className="catalog-state catalog-error" role="alert"><b>We couldn’t refresh the {search || category !== 'All Products' ? 'results' : 'catalog'}.</b><span>{error}{catalog.length ? ' Showing the available products for now.' : ''}</span></div>}
+    {(!!catalog.length || loading || searchLoading || loadingMore) && <div className="product-grid">
       {catalog.map((product, index) => <ProductCard key={product.id} product={product} index={index} isLoved={wishlist.includes(product.id)} isCompared={comparison.includes(product.id)} isCartReady={isCartReady} onLove={() => onLove(product.id)} onCompare={() => onCompareProduct(product.id)} onAdd={() => onAdd(product)} onOpen={() => onOpen(product)} />)}
-      {Array.from({ length: loadingMore ? 4 : loading && !catalog.length ? 8 : loading ? 4 : 0 }, (_, index) => <ProductCardSkeleton key={`skeleton-${index}`} />)}
+      {Array.from({ length: loadingMore ? 4 : searchLoading ? (catalog.length ? 4 : 8) : loading && !catalog.length ? 8 : loading ? 4 : 0 }, (_, index) => <ProductCardSkeleton key={`skeleton-${index}`} />)}
     </div>}
-    {!catalog.length && !loading && !error && <div className="empty-search"><Search size={25} /><b>No little treasures found</b><span>Try another search, category, or sort.</span></div>}
-    {loadMoreError && <div className="data-state data-state-error" role="alert"><span>More products couldn’t be loaded: {loadMoreError}</span><button className="button button-outline" type="button" onClick={onLoadMore}>Try again</button></div>}
+    {!catalog.length && !loading && !searchLoading && !error && <div className="empty-search"><Search size={25} /><b>No little treasures found</b><span>Try another search, category, or sort.</span></div>}
+    {loadMoreError && <div className="data-state data-state-error" role="alert"><span>More products couldn’t be loaded after automatic retries: {loadMoreError}</span></div>}
     {canLoadMore && !searchLoading && <div className="catalog-load-more">
       <span>{loadingMore ? 'Bringing in the next shelf…' : `${catalog.length} finds in view${!dealsOnly && totalProducts > catalog.length ? ` · ${totalProducts - catalog.length} more in the shop` : ''}`}</span>
       <button className="button button-outline" type="button" onClick={onLoadMore} disabled={loadingMore}>
@@ -1064,33 +1073,60 @@ function HomeFeatured({ products: catalog, wishlist, comparison, isCartReady, on
   </section>;
 }
 
-function HomeCategoryCarousel({ categories, loading, error, onRetry, onSelectCategory }) {
+function HomeCategoryCarousel({ categories, products, category, loading, error, onSelectCategory }) {
   const visibleCategories = categories.filter((item) => item.visible);
-  if (!visibleCategories.length && !loading && !error) return null;
-  return <section className="home-categories" aria-label="Shop by category">
-    <div className="section-heading">
-      <div><div className="eyebrow"><span /> FIND YOUR FAVOURITE</div><h2>Shop by category</h2></div>
-      <span className="category-carousel-hint">Swipe to explore <ArrowRight size={13} /></span>
-    </div>
-    {loading && !visibleCategories.length && <div className="data-state" role="status"><span className="loading-spinner" /> Loading categories…</div>}
-    {error && !visibleCategories.length && <div className="data-state data-state-error" role="alert">
-      <span>Categories couldn’t be loaded.</span>
-      <button className="button button-outline" type="button" onClick={onRetry}>Try again</button>
-    </div>}
-    {!!visibleCategories.length && <div className="home-category-track">
-      {visibleCategories.map((item) => <button
-        className="home-category-card"
+  const imageForCategory = (item) => item.image
+    || products.find((product) => displayCategoryName(product.category) === item.category)?.image
+    || CORE_CATEGORY_IMAGES[item.category]
+    || CORE_CATEGORY_IMAGES.Electronics;
+  const coreCategories = [
+    { category: 'All Products', title: 'All products', image: CORE_CATEGORY_IMAGES.Electronics },
+    ...CORE_CATEGORIES
+      .filter((name) => !categories.some((item) => item.category === name && !item.visible))
+      .map((name) => ({
+        category: name,
+        title: name,
+        image: imageForCategory(categories.find((item) => item.category === name) || { category: name }),
+      })),
+  ];
+  return <>
+    <section className="home-categories" aria-label="Browse product categories">
+      {loading && !visibleCategories.length && <div className="category-loading" role="status" aria-live="polite"><BrandLoadingIndicator label="Loading categories…" /></div>}
+      {error && !visibleCategories.length && <p className="category-load-error" role="alert">Categories could not be refreshed. {error}</p>}
+      {!!visibleCategories.length && <div className="home-category-track" aria-label="All categories">
+        {visibleCategories.map((item) => <button
+          className="home-category-card"
+          key={item.category}
+          type="button"
+          onClick={() => onSelectCategory(item.category)}
+          aria-label={`Shop ${item.title}`}
+        >
+          <img src={imageForCategory(item)} alt="" loading="lazy" />
+          <span className="home-category-shade" />
+          <span className="home-category-title">{item.title}</span>
+        </button>)}
+      </div>}
+    </section>
+    <nav className="sticky-core-categories" aria-label="Popular categories">
+      {coreCategories.map((item) => <button
+        className={`core-category-card ${category === item.category ? 'active' : ''}`}
         key={item.category}
         type="button"
         onClick={() => onSelectCategory(item.category)}
-        aria-label={`Shop ${item.title}`}
+        aria-current={category === item.category ? 'true' : undefined}
       >
-        {item.image && <img src={item.image} alt="" loading="lazy" />}
-        <span className="home-category-shade" />
-        <span className="home-category-title">{item.title}</span>
+        <img src={imageForCategory(item)} alt="" loading="lazy" />
+        <span>{item.title}</span>
       </button>)}
-    </div>}
-  </section>;
+    </nav>
+  </>;
+}
+
+function BrandLoadingIndicator({ label }) {
+  return <span className="brand-loading-indicator">
+    <img src="/logo.svg" alt="" aria-hidden="true" />
+    <span>{label}</span>
+  </span>;
 }
 
 function ProductCardSkeleton() {

@@ -4,6 +4,7 @@ import {
   carouselSlidesFromApi,
   apiClient,
   apiRequest,
+  apiRequestWithRetry,
   normalizeApiBaseUrl,
   PRODUCT_BATCH_SIZE,
   productDiscountPercent,
@@ -54,6 +55,27 @@ test('API requests expose backend error messages and response status', async () 
       assert.equal(error.response.status, 503);
       return true;
     });
+  } finally {
+    apiClient.defaults.adapter = originalAdapter;
+  }
+});
+
+test('storefront requests retry transient failures automatically', async () => {
+  const originalAdapter = apiClient.defaults.adapter;
+  let calls = 0;
+  apiClient.defaults.adapter = async (config) => {
+    calls += 1;
+    if (calls === 1) {
+      throw Object.assign(new Error('Temporary outage'), {
+        response: { status: 503, data: { error: 'Temporary outage' }, config },
+      });
+    }
+    return { data: { ok: true }, status: 200, statusText: 'OK', headers: {}, config };
+  };
+
+  try {
+    assert.deepEqual(await apiRequestWithRetry('/storefront/home-categories', {}, 2), { ok: true });
+    assert.equal(calls, 2);
   } finally {
     apiClient.defaults.adapter = originalAdapter;
   }

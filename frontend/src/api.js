@@ -130,6 +130,20 @@ export async function apiRequest(path, { token, ...options } = {}) {
   }
 }
 
+export async function apiRequestWithRetry(path, options = {}, attempts = 3) {
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      return await apiRequest(path, options);
+    } catch (error) {
+      const status = error.response?.status;
+      const retryable = !status || status === 429 || status >= 500;
+      if (!retryable || attempt === attempts || error.code === 'ERR_CANCELED') throw error;
+      await new Promise((resolve) => setTimeout(resolve, 250 * attempt));
+    }
+  }
+  throw new Error('Request attempts were exhausted.');
+}
+
 export function productMediaFrom(product = {}) {
   const imageUrls = [
     ...(Array.isArray(product.images) ? product.images : []),
