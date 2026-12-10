@@ -310,12 +310,23 @@ function App() {
       ? `${selectedProduct.name} | BazarMax`
       : activeNav === 'admin-carousel' ? 'Carousel manager | BazarMax'
         : activeNav === 'policy' ? `${policyContent[policyPage]?.title || 'Customer service'} | BazarMax`
-          : activeNav === 'shop' ? 'BazarMax — Everyday, better.' : `${navItems.find((item) => item.id === activeNav)?.label || 'BazarMax'} | BazarMax`;
+          : activeNav === 'shop' ? 'Bazar Max – Best Online Shopping in Bangladesh' : `${navItems.find((item) => item.id === activeNav)?.label || 'BazarMax'} | BazarMax`;
     document.title = title;
+    const descriptionContent = selectedProduct
+      ? `${selectedProduct.name} from Bazar Max. Shop daily essentials and more with reliable delivery across Bangladesh.`
+      : activeNav === 'shop'
+        ? 'Shop daily essentials and more at Bazar Max Bangladesh. Find the best deals with secure checkout and reliable delivery across Bangladesh.'
+        : 'Explore Bazar Max online shopping in Bangladesh, with secure checkout and reliable delivery.';
     const description = document.querySelector('meta[name="description"]');
-    if (description) description.content = selectedProduct
-      ? `${selectedProduct.name} from BazarMax. Thoughtful finds, delivered across Bangladesh.`
-      : 'BazarMax — thoughtful finds, delivered across Bangladesh.';
+    if (description) description.content = descriptionContent;
+    const openGraphTitle = document.querySelector('meta[property="og:title"]');
+    if (openGraphTitle) openGraphTitle.content = title;
+    const openGraphDescription = document.querySelector('meta[property="og:description"]');
+    if (openGraphDescription) openGraphDescription.content = descriptionContent;
+    const twitterTitle = document.querySelector('meta[name="twitter:title"]');
+    if (twitterTitle) twitterTitle.content = title;
+    const twitterDescription = document.querySelector('meta[name="twitter:description"]');
+    if (twitterDescription) twitterDescription.content = descriptionContent;
     let canonical = document.querySelector('link[rel="canonical"]');
     if (!canonical) {
       canonical = document.createElement('link');
@@ -328,6 +339,8 @@ function App() {
         : activeNav === 'admin' ? '/admin'
           : activeNav === 'account' ? '/account'
             : activeNav === 'policy' ? policyPage === 'privacy' ? '/privacy-policy' : `/policies/${policyPage}` : '/'}`;
+    const openGraphUrl = document.querySelector('meta[property="og:url"]');
+    if (openGraphUrl) openGraphUrl.content = canonical.href;
   }, [selectedProduct, activeNav, policyPage]);
 
   useEffect(() => {

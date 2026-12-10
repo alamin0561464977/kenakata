@@ -46,11 +46,12 @@ branding image from `<PUBLIC_SITE_URL>/logo.svg`.
 The existing `SENDGRID_SMTP_PASS` key is accepted during migration, but
 `SENDGRID_API_KEY` is the recommended name.
 
-To replace the BazarMax logo throughout the website, overwrite
+To replace the Bazar Max logo throughout the website, overwrite
 `frontend/public/logo.svg` with your own SVG logo and redeploy. The same file is
-used by the navigation, authentication pages, privacy page, favicon, and OTP
-emails. For email images to load, `PUBLIC_SITE_URL` must be publicly reachable
-over HTTPS.
+used by the navigation, authentication pages, privacy page, and OTP emails.
+Replace `frontend/public/favicon.svg` separately to change the browser favicon.
+For email images to load, `PUBLIC_SITE_URL` must be publicly reachable over
+HTTPS.
 
 `ADMIN_EMAIL` সেট না থাকলেও API চালু হবে, তবে admin dashboard ও admin API
 access বন্ধ থাকবে। Admin ব্যবহার করতে Render-এর environment settings-এ

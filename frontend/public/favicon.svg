@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Bazar Max</title>
+  <rect width="64" height="64" rx="18" fill="#facc15"/>
+  <path d="M17 25h30l-2.6 25H19.6L17 25Z" fill="#18181b"/>
+  <path d="M24 26v-5a8 8 0 0 1 16 0v5" fill="none" stroke="#18181b" stroke-linecap="round" stroke-width="4"/>
+  <path d="m27 37 4 4 8-9" fill="none" stroke="#facc15" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"/>
+</svg>
