@@ -240,5 +240,3 @@ export function OrderSuccessPage({ token, code, paymentState, initialOrder, onCl
     </div>
   </section>;
 }
-
-export default App;
