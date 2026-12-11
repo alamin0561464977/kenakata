@@ -8,6 +8,7 @@ const orderSchema = new mongoose.Schema({
     name: { type: String, required: true },
     quantity: { type: Number, required: true, min: 1, validate: Number.isInteger },
     unitPrice: { type: Number, required: true, min: 1 },
+    attributes: { type: mongoose.Schema.Types.Mixed, default: {} },
   }],
   total: { type: Number, required: true, min: 1 },
   status: { type: String, enum: ['pending_payment', 'processing', 'shipped', 'out_for_delivery', 'delivered', 'cancelled'], default: 'pending_payment' },
@@ -23,5 +24,8 @@ const orderSchema = new mongoose.Schema({
     district: { type: String, required: true },
   },
 }, { timestamps: true, strict: 'throw' });
+
+orderSchema.index({ user: 1, createdAt: -1 });
+orderSchema.index({ createdAt: -1 });
 
 export default mongoose.model('Order', orderSchema);

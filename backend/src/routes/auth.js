@@ -4,12 +4,13 @@ import jwt from 'jsonwebtoken';
 import multer from 'multer';
 import { randomBytes, randomUUID } from 'node:crypto';
 import User from '../models/User.js';
+import Product from '../models/Product.js';
 import SignupVerification from '../models/SignupVerification.js';
 import UserVerification from '../models/UserVerification.js';
 import WalletTransaction from '../models/WalletTransaction.js';
 import { requireAuth } from '../middleware/auth.js';
 import {
-  validateBody, loginBody, profileBody, contactChangeBody,
+  validateBody, loginBody, profileBody, favoriteProductsBody, contactChangeBody,
   contactVerifyBody, passwordResetRequestBody, passwordResetCompleteBody, firebaseAuthBody,
   signupOtpRequestBody, signupOtpVerifyBody, signupOtpCompleteBody,
 } from '../middleware/validate.js';
@@ -251,6 +252,25 @@ router.get('/me', requireAuth, async (req, res, next) => {
   }
 });
 
+router.put('/me/favorites', requireAuth, validateBody(favoriteProductsBody), async (req, res, next) => {
+  try {
+    const favoriteProducts = [...new Set(req.body.favoriteProducts)];
+    const existingProducts = await Product.countDocuments({ _id: { $in: favoriteProducts } });
+    if (existingProducts !== favoriteProducts.length) {
+      return res.status(400).json({ error: 'One or more favorite products no longer exist.' });
+    }
+    const user = await User.findByIdAndUpdate(
+      req.auth.sub,
+      { favoriteProducts },
+      { new: true, runValidators: true, strict: 'throw' },
+    );
+    if (!user) return res.status(404).json({ error: 'Account not found.' });
+    return res.json({ user: publicUser(user) });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 router.patch('/me', requireAuth, validateBody(profileBody), async (req, res, next) => {
   try {
     const allowed = ['name', 'username', 'preferences'];
@@ -442,6 +462,7 @@ function publicUser(user) {
     profileDetails: user.profileDetails,
     addressBook: user.addressBook,
     preferences: user.preferences,
+    favoriteProducts: (user.favoriteProducts || []).map((product) => String(product._id || product)),
     createdAt: user.createdAt,
     lastLoginAt: user.lastLoginAt,
   };

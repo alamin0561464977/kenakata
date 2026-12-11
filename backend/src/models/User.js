@@ -32,6 +32,7 @@ const userSchema = new mongoose.Schema({
   phone: { type: String, trim: true, maxlength: 20 },
   phoneVerified: { type: Boolean, default: false },
   avatarUrl: { type: String, trim: true, maxlength: 2048, default: '' },
+  favoriteProducts: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Product' }], default: [] },
   passwordHash: { type: String, required: true, select: false },
   role: { type: String, required: true, enum: ['customer', 'admin'], default: 'customer' },
   profileDetails: { type: [profileDetailSchema], default: [] },
@@ -53,5 +54,7 @@ const userSchema = new mongoose.Schema({
   },
   lastLoginAt: { type: Date, default: null },
 }, { timestamps: true, strict: 'throw' });
+
+userSchema.index({ role: 1, createdAt: -1 });
 
 export default mongoose.model('User', userSchema);

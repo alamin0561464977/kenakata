@@ -6,6 +6,7 @@ import {
   commerceReducer,
   setSession,
   store,
+  toggleWishlist,
 } from './store.js';
 
 test('cart contents persist per signed-in user and guest session', () => {
@@ -52,4 +53,29 @@ test('local storage persists guest and account carts under separate owner keys',
     if (previousWindow === undefined) delete globalThis.window;
     else globalThis.window = previousWindow;
   }
+});
+
+test('wishlist products stay isolated by account and are hydrated from the signed-in profile', () => {
+  let state = commerceReducer(undefined, { type: 'test/init' });
+  state = commerceReducer(state, toggleWishlist('guest-favorite'));
+  state = commerceReducer(state, setSession({
+    token: 'user-1-token',
+    user: { id: 'user-1', favoriteProducts: ['server-favorite'] },
+  }));
+  assert.deepEqual(state.wishlist, ['server-favorite']);
+
+  state = commerceReducer(state, toggleWishlist('user-1-favorite'));
+  state = commerceReducer(state, setSession({
+    token: 'user-2-token',
+    user: { id: 'user-2', favoriteProducts: ['user-2-favorite'] },
+  }));
+  assert.deepEqual(state.wishlist, ['user-2-favorite']);
+
+  state = commerceReducer(state, clearSession());
+  assert.deepEqual(state.wishlist, ['guest-favorite']);
+  state = commerceReducer(state, setSession({
+    token: 'user-1-token',
+    user: { id: 'user-1', favoriteProducts: ['server-favorite', 'user-1-favorite'] },
+  }));
+  assert.deepEqual(state.wishlist, ['server-favorite', 'user-1-favorite']);
 });

@@ -4,6 +4,7 @@ import multer from 'multer';
 import Product from '../models/Product.js';
 import CategorySchema from '../models/CategorySchema.js';
 import Order from '../models/Order.js';
+import User from '../models/User.js';
 import ProductReview from '../models/ProductReview.js';
 import ProductInterest from '../models/ProductInterest.js';
 import CarouselConfig from '../models/CarouselConfig.js';
@@ -14,6 +15,10 @@ import { normalizeProductForWrite } from '../services/productNormalization.js';
 import { DEFAULT_CAROUSEL_SLIDES, normalizeCarouselSlides } from '../services/carouselConfig.js';
 import { mergeHomeCategories, normalizeHomeCategories } from '../services/homeCategories.js';
 import { canonicalCategoryName } from '../services/categoryNames.js';
+import {
+  bangladeshDateKey, previousBangladeshMonthToDate, startOfBangladeshDay,
+  startOfBangladeshMonth, startOfBangladeshWeek,
+} from '../services/bangladeshTime.js';
 import { validateBody, createProductBody, updateProductBody, categorySchemaBody, homeCategoryConfigBody, carouselConfigBody, reviewModerationBody, adminOrderBody } from '../middleware/validate.js';
 
 const router = Router();
@@ -32,6 +37,10 @@ const upload = multer({
 
 router.use(requireAuth, requireAdmin);
 
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 async function productAttributesError(category, attributes = {}) {
   const schema = await CategorySchema.findOne({ category }).lean();
   if (!schema) return null;
@@ -49,16 +58,25 @@ async function productAttributesError(category, attributes = {}) {
 router.get('/analytics', async (_req, res, next) => {
   try {
     const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const month = new Date(now.getFullYear(), now.getMonth(), 1);
-    const [todaySales, monthly, orderVolume, dailyRevenue, topProducts, interest] = await Promise.all([
+    const today = startOfBangladeshDay(now);
+    const month = startOfBangladeshMonth(now);
+    const { start: previousMonth, end: previousMonthEnd } = previousBangladeshMonthToDate(now);
+    const monthToDateStart = new Date(today.getTime() - 29 * 86400000);
+    const weeklyStart = new Date(today.getTime() - 6 * 86400000);
+    const [todaySales, monthly, previousMonthly, orderVolume, dailyRevenue, paymentMethods, topProducts, interest] = await Promise.all([
       Order.aggregate([{ $match: { createdAt: { $gte: today }, paymentStatus: 'paid' } }, { $group: { _id: null, total: { $sum: '$total' } } }]),
       Order.aggregate([{ $match: { createdAt: { $gte: month }, paymentStatus: 'paid' } }, { $group: { _id: null, total: { $sum: '$total' } } }]),
+      Order.aggregate([{ $match: { createdAt: { $gte: previousMonth, $lt: previousMonthEnd }, paymentStatus: 'paid' } }, { $group: { _id: null, total: { $sum: '$total' } } }]),
       Order.countDocuments({ createdAt: { $gte: month } }),
       Order.aggregate([
-        { $match: { createdAt: { $gte: new Date(now.getTime() - 30 * 86400000) }, paymentStatus: 'paid' } },
-        { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }, revenue: { $sum: '$total' } } },
+        { $match: { createdAt: { $gte: monthToDateStart }, paymentStatus: 'paid' } },
+        { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'Asia/Dhaka' } }, revenue: { $sum: '$total' } } },
         { $sort: { _id: 1 } },
+      ]),
+      Order.aggregate([
+        { $match: { createdAt: { $gte: monthToDateStart } } },
+        { $group: { _id: '$paymentMethod', orders: { $sum: 1 }, revenue: { $sum: { $cond: [{ $eq: ['$paymentStatus', 'paid'] }, '$total', 0] } } } },
+        { $sort: { orders: -1, _id: 1 } },
       ]),
       Product.find({ visible: true }).sort({ unitsSold: -1 }).limit(10).select('name slug price stock unitsSold flashSale').lean(),
       ProductInterest.aggregate([
@@ -70,11 +88,84 @@ router.get('/analytics', async (_req, res, next) => {
     return res.json({
       todaySales: todaySales[0]?.total || 0,
       monthlyRevenue: monthly[0]?.total || 0,
+      previousMonthlyRevenue: previousMonthly[0]?.total || 0,
       monthlyOrderVolume: orderVolume,
       dailyRevenue,
+      weeklyRevenue: dailyRevenue.filter(({ _id }) => _id >= bangladeshDateKey(weeklyStart)),
+      paymentMethods,
       topProducts,
       interest,
     });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get('/users', async (req, res, next) => {
+  try {
+    const now = new Date();
+    const today = startOfBangladeshDay(now);
+    const week = startOfBangladeshWeek(now);
+    const month = startOfBangladeshMonth(now);
+    const createdWithin = typeof req.query.createdWithin === 'string' ? req.query.createdWithin : '';
+    if (createdWithin && !['today', 'week', 'month'].includes(createdWithin)) {
+      return res.status(400).json({ error: 'Choose a supported account creation period.' });
+    }
+    const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 100) : '';
+    const page = Math.max(1, Math.min(10000, Number.parseInt(req.query.page, 10) || 1));
+    const limit = 50;
+    const createdAfter = { today, week, month }[createdWithin];
+    const filters = {
+      role: 'customer',
+      ...(createdAfter ? { createdAt: { $gte: createdAfter } } : {}),
+      ...(search ? {
+        $or: ['name', 'email', 'phone'].map((field) => ({ [field]: { $regex: escapeRegex(search), $options: 'i' } })),
+      } : {}),
+    };
+    const [total, users, totalCustomers, signupsToday, signupsThisWeek, signupsThisMonth] = await Promise.all([
+      User.countDocuments(filters),
+      User.find(filters)
+        .select('name email phone createdAt favoriteProducts')
+        .populate('favoriteProducts', 'name slug')
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      User.countDocuments({ role: 'customer' }),
+      User.countDocuments({ role: 'customer', createdAt: { $gte: today } }),
+      User.countDocuments({ role: 'customer', createdAt: { $gte: week } }),
+      User.countDocuments({ role: 'customer', createdAt: { $gte: month } }),
+    ]);
+    return res.json({
+      users,
+      total,
+      page,
+      pages: Math.max(1, Math.ceil(total / limit)),
+      signups: { total: totalCustomers, today: signupsToday, week: signupsThisWeek, month: signupsThisMonth },
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get('/users/:id', async (req, res, next) => {
+  try {
+    if (!/^[a-f\d]{24}$/i.test(req.params.id)) return res.status(400).json({ error: 'A valid customer ID is required.' });
+    const userId = new mongoose.Types.ObjectId(req.params.id);
+    const [user, orders, orderCount] = await Promise.all([
+      User.findById(userId)
+        .select('name username email phone emailVerified phoneVerified avatarUrl walletBalance walletBalances profileDetails addressBook createdAt lastLoginAt favoriteProducts role')
+        .populate('favoriteProducts', 'name slug images')
+        .lean(),
+      Order.find({ user: userId })
+        .select('code total status paymentStatus paymentMethod createdAt items')
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .lean(),
+      Order.countDocuments({ user: userId }),
+    ]);
+    if (!user || user.role === 'admin') return res.status(404).json({ error: 'Customer not found.' });
+    return res.json({ user, orders, orderCount });
   } catch (error) {
     return next(error);
   }
@@ -97,7 +188,7 @@ router.get('/products/:id/analytics', async (req, res, next) => {
 
 router.get('/products', async (_req, res, next) => {
   try {
-    const items = await Product.find({}).sort({ createdAt: -1 }).lean();
+    const items = await Product.find({}).select('+sourcing').sort({ createdAt: -1 }).lean();
     return res.json({ items });
   } catch (error) {
     return next(error);
@@ -138,8 +229,33 @@ router.delete('/category-schemas/:category', async (req, res, next) => {
 
 router.get('/orders', async (_req, res, next) => {
   try {
-    const orders = await Order.find({}).sort({ createdAt: -1 }).limit(200).lean();
+    const orders = await Order.find({})
+      .populate('user', 'name email phone')
+      .populate('items.product', 'attributes')
+      .sort({ createdAt: -1 })
+      .limit(200)
+      .lean();
     return res.json({ orders });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get('/orders/:code', async (req, res, next) => {
+  try {
+    const order = await Order.findOne({ code: req.params.code })
+      .populate('user', 'name email phone createdAt')
+      .populate('items.product', 'attributes')
+      .lean();
+    if (!order) return res.status(404).json({ error: 'Order not found.' });
+    order.items = order.items.map((item) => ({
+      ...item,
+      attributes: Object.keys(item.attributes || {}).length
+        ? item.attributes
+        : item.product?.attributes || {},
+      product: item.product?._id || item.product,
+    }));
+    return res.json({ order });
   } catch (error) {
     return next(error);
   }
@@ -210,7 +326,7 @@ router.post('/products', validateBody(createProductBody), async (req, res, next)
 
 router.patch('/products/:id', validateBody(updateProductBody), async (req, res, next) => {
   try {
-    const existing = await Product.findById(req.params.id).lean();
+    const existing = await Product.findById(req.params.id).select('+sourcing').lean();
     if (!existing) return res.status(404).json({ error: 'Product not found.' });
     const attributesError = await productAttributesError(
       req.body.category || existing.category,
@@ -221,7 +337,7 @@ router.patch('/products/:id', validateBody(updateProductBody), async (req, res, 
       req.params.id,
       normalizeProductForWrite(req.body, existing),
       { new: true, runValidators: true, strict: 'throw' },
-    );
+    ).select('+sourcing');
     if (!product) return res.status(404).json({ error: 'Product not found.' });
     return res.json({ product });
   } catch (error) {

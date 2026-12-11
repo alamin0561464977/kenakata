@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   carouselConfigBody, categorySchemaBody, homeCategoryConfigBody, contactChangeBody, contactVerifyBody,
-  createProductBody, firebaseAuthBody, orderBody, passwordResetCompleteBody, profileBody, registerBody,
+  createProductBody, favoriteProductsBody, firebaseAuthBody, orderBody, passwordResetCompleteBody, profileBody, registerBody,
   signupOtpCompleteBody, signupOtpRequestBody, signupOtpVerifyBody,
   reviewBody, updateProductBody,
 } from '../src/middleware/validate.js';
@@ -112,6 +112,33 @@ test('product validation accepts ordered media, video links, and optional discou
   assert.equal(createProductBody.safeParse({ ...product, videoUrl: 'javascript:alert(1)' }).success, false);
   assert.equal(createProductBody.safeParse({ ...product, media: [{ type: 'audio', url: 'https://cdn.example.com/a.mp3' }] }).success, false);
   assert.equal(updateProductBody.safeParse({ videoUrl: null, originalPrice: null, discountPercent: 0 }).success, true);
+});
+
+test('product sourcing inputs are validated and derived costs cannot be supplied by clients', () => {
+  const product = {
+    name: 'Handmade tote',
+    slug: 'handmade-tote',
+    category: 'Lifestyle',
+    price: 1200,
+    stock: 8,
+    images: ['https://res.cloudinary.com/demo/image/upload/v1/tote.webp'],
+    sourcing: {
+      supplierLocation: 'Dhaka',
+      supplierContact: '01700000000',
+      originalCost: 500,
+      shippingCost: 100,
+      marketingCost: 50,
+    },
+  };
+  assert.equal(createProductBody.safeParse(product).success, true);
+  assert.equal(createProductBody.safeParse({ ...product, sourcing: { ...product.sourcing, landedCost: 650 } }).success, false);
+  assert.equal(updateProductBody.safeParse({ sourcing: { originalCost: -1 } }).success, false);
+});
+
+test('favorite product updates accept bounded product IDs only', () => {
+  assert.equal(favoriteProductsBody.safeParse({ favoriteProducts: ['0123456789abcdef01234567'] }).success, true);
+  assert.equal(favoriteProductsBody.safeParse({ favoriteProducts: ['not-an-object-id'] }).success, false);
+  assert.equal(favoriteProductsBody.safeParse({ favoriteProducts: [], extra: true }).success, false);
 });
 
 test('category specifications and review photos have bounded, typed inputs', () => {

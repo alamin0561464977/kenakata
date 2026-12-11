@@ -5,7 +5,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowRight, ArrowUpRight, BadgeCheck, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck,
-  ChevronUp, CircleHelp, Heart, ImagePlus, KeyRound, LayoutDashboard, LockKeyhole, Mail, MapPin, Menu, Minus, Moon, Package, Pencil, Phone, Plus, Search,
+  ChevronUp, CalendarDays, CircleHelp, Clock3, Eye, Heart, ImagePlus, KeyRound, LayoutDashboard, LockKeyhole, Mail, MapPin, Menu, Minus, Moon, Package, Pencil, Phone, Plus, Search,
   ShieldCheck, ShoppingBag, ShoppingCart, SlidersHorizontal, Sparkles, Star, Sun, Truck, UserRound,
   Upload, Video, Wallet, X, Zap, ZoomIn, ZoomOut,
 } from 'lucide-react';
@@ -17,6 +17,7 @@ import {
   changeQuantity as changeQuantityAction,
   clearCart as clearCartAction,
   clearSession as clearSessionAction,
+  setWishlist as setWishlistAction,
   setSession as setSessionAction,
   toggleCompare as toggleCompareAction,
   toggleTheme as toggleThemeAction,
@@ -44,6 +45,15 @@ import {
 
 const BATCH_SIZE = PRODUCT_BATCH_SIZE;
 const MAX_PROMO_SLIDES = 3;
+const ADMIN_SECTIONS = ['Overview', 'Users', 'Orders', 'Products', 'Carousel Manager', 'Categories'];
+const ADMIN_SECTION_PATHS = {
+  Overview: '',
+  Users: 'users',
+  Orders: 'orders',
+  Products: 'products',
+  'Carousel Manager': 'carousel',
+  Categories: 'categories',
+};
 const CORE_CATEGORIES = ['Electronics', 'Cosmetics', 'Beauty', 'Toys'];
 const CORE_CATEGORY_IMAGES = {
   Electronics: 'https://images.unsplash.com/photo-1498049794561-7780e7231661?auto=format&fit=crop&w=480&q=80',
@@ -95,7 +105,7 @@ function App() {
   const toggleTheme = useCallback(() => dispatch(toggleThemeAction()), [dispatch]);
   const addToCart = useCallback((product) => dispatch(addToCartAction(product)), [dispatch]);
   const changeQuantity = useCallback((id, delta) => dispatch(changeQuantityAction({ id, delta })), [dispatch]);
-  const toggleWishlist = useCallback((id) => dispatch(toggleWishlistAction(id)), [dispatch]);
+  const wishlistSync = useRef(Promise.resolve());
   const toggleCompare = useCallback((id) => dispatch(toggleCompareAction(id)), [dispatch]);
   const cartCount = () => activeCart.reduce((sum, item) => sum + item.quantity, 0);
   const [liveProducts, setLiveProducts] = useState(null);
@@ -114,6 +124,8 @@ function App() {
   const [homeCategoriesError, setHomeCategoriesError] = useState('');
   const [categoryError, setCategoryError] = useState('');
   const [activeNav, setActiveNav] = useState('shop');
+  const [adminSection, setAdminSection] = useState('Overview');
+  const [adminDetailId, setAdminDetailId] = useState('');
   const [carouselSlides, setCarouselSlides] = useState(DEFAULT_CAROUSEL_SLIDES);
   const [category, setCategory] = useState('All Products');
   const [sortBy, setSortBy] = useState('featured');
@@ -316,7 +328,7 @@ function App() {
   useEffect(() => {
     const title = selectedProduct
       ? `${selectedProduct.name} | BazarMax`
-      : activeNav === 'admin-carousel' ? 'Carousel manager | BazarMax'
+      : activeNav === 'admin' ? `${adminDetailId ? `${adminSection === 'Users' ? 'Customer' : 'Order'} details` : adminSection} | BazarMax`
         : activeNav === 'policy' ? `${policyContent[policyPage]?.title || 'Customer service'} | BazarMax`
           : activeNav === 'shop' ? 'Bazar Max – Best Online Shopping in Bangladesh' : `${navItems.find((item) => item.id === activeNav)?.label || 'BazarMax'} | BazarMax`;
     document.title = title;
@@ -343,33 +355,45 @@ function App() {
     }
     canonical.href = `${window.location.origin}${selectedProduct
       ? `/products/${selectedProduct.slug}`
-      : activeNav === 'admin-carousel' ? '/admin/carousel'
-        : activeNav === 'admin' ? '/admin'
+      : activeNav === 'admin' ? location.pathname
           : activeNav === 'account' ? '/account'
             : activeNav === 'policy' ? policyPage === 'privacy' ? '/privacy-policy' : `/policies/${policyPage}` : '/'}`;
     const openGraphUrl = document.querySelector('meta[property="og:url"]');
     if (openGraphUrl) openGraphUrl.content = canonical.href;
-  }, [selectedProduct, activeNav, policyPage]);
+  }, [selectedProduct, activeNav, adminDetailId, adminSection, location.pathname, policyPage]);
 
   useEffect(() => {
     let active = true;
     const syncProductRoute = async () => {
       const pathname = location.pathname.replace(/\/+$/, '') || '/';
-      if (!authLoading && (pathname === '/admin' || pathname === '/admin/carousel') && !isAdmin) {
-        setProductRouteLoading(false);
-        setActiveNav('shop');
-        navigate('/', { replace: true });
-        return;
-      }
-      if (pathname === '/admin/carousel') {
+      if (pathname.startsWith('/admin')) {
+        if (authLoading) {
+          setProductRouteLoading(false);
+          return;
+        }
+        if (!isAdmin) {
+          setProductRouteLoading(false);
+          setActiveNav('shop');
+          navigate('/', { replace: true });
+          return;
+        }
+        const adminRoute = pathname.match(/^\/admin(?:\/(users|orders|products|carousel|categories)(?:\/([^/]+))?)?$/);
+        if (!adminRoute) {
+          navigate('/admin', { replace: true });
+          return;
+        }
+        const sectionByPath = {
+          users: 'Users',
+          orders: 'Orders',
+          products: 'Products',
+          carousel: 'Carousel Manager',
+          categories: 'Categories',
+        };
+        const section = sectionByPath[adminRoute[1]] || 'Overview';
         setProductRouteLoading(false);
         setSelectedProduct(null);
-        setActiveNav('admin-carousel');
-        return;
-      }
-      if (pathname === '/admin') {
-        setProductRouteLoading(false);
-        setSelectedProduct(null);
+        setAdminSection(section);
+        setAdminDetailId(adminRoute[2] ? decodeURIComponent(adminRoute[2]) : '');
         setActiveNav('admin');
         return;
       }
@@ -400,7 +424,7 @@ function App() {
         setProductRouteLoading(false);
         setSelectedProduct(null);
         setPolicyPage('');
-        if (['admin', 'admin-carousel', 'account', 'policy'].includes(activeNav)) setActiveNav('shop');
+        if (['admin', 'account', 'policy'].includes(activeNav)) setActiveNav('shop');
         return;
       }
       if (selectedProduct?.slug === slug) {
@@ -457,6 +481,25 @@ function App() {
   const subtotal = activeCart.reduce((sum, product) => sum + product.price * product.quantity, 0);
 
   const notify = (message) => setToast(message);
+  const toggleWishlist = (id) => {
+    const nextWishlist = wishlist.includes(id)
+      ? wishlist.filter((productId) => productId !== id)
+      : [...wishlist, id];
+    dispatch(toggleWishlistAction(id));
+    if (!token) return;
+    wishlistSync.current = wishlistSync.current
+      .catch(() => undefined)
+      .then(() => apiRequest('/auth/me/favorites', {
+        method: 'PUT',
+        token,
+        body: JSON.stringify({ favoriteProducts: nextWishlist }),
+      }))
+      .then(({ user: updatedUser }) => setSession(token, updatedUser))
+      .catch((error) => {
+        dispatch(setWishlistAction(user?.favoriteProducts || []));
+        notify(error.message);
+      });
+  };
   const navigateToAuth = (page) => {
     const returnTo = `${location.pathname}${location.search}${location.hash}`;
     navigate(`/${page}?redirect=${encodeURIComponent(returnTo)}`);
@@ -488,14 +531,33 @@ function App() {
     setActiveNav('policy');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+  const navigateAdminSection = (section, detailId = '') => {
+    const sectionPath = ADMIN_SECTION_PATHS[section];
+    if (sectionPath == null) return;
+    const path = `/admin${sectionPath ? `/${sectionPath}` : ''}${detailId ? `/${encodeURIComponent(detailId)}` : ''}`;
+    if (location.pathname !== path) navigate(path);
+    setAdminSection(section);
+    setAdminDetailId(detailId);
+    setSelectedProduct(null);
+    setPolicyPage('');
+    setActiveNav('admin');
+    setMobileNavOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
   const addProduct = (product) => {
     addToCart(product);
     notify(`${product.name} added to your bag`);
   };
   const selectNav = (id) => {
     const pathname = location.pathname.replace(/\/+$/, '') || '/';
-    const nextPath = id === 'admin' ? '/admin' : id === 'account' ? '/account' : '/';
-    if (id === 'admin' || id === 'account' || pathname === '/admin' || pathname === '/admin/carousel' || pathname === '/account' || pathname.startsWith('/products/') || pathname.startsWith('/policies/')) {
+    if (id === 'admin') {
+      navigateAdminSection('Overview');
+      setSearch('');
+      setDealsOnly(false);
+      return;
+    }
+    const nextPath = id === 'account' ? '/account' : '/';
+    if (id === 'account' || pathname.startsWith('/admin') || pathname === '/account' || pathname.startsWith('/products/') || pathname.startsWith('/policies/')) {
       if (pathname !== nextPath) navigate(nextPath);
     }
     if (id !== 'shop' || pathname.startsWith('/products/')) setSelectedProduct(null);
@@ -506,15 +568,11 @@ function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const openCarouselManager = () => {
-    if (location.pathname !== '/admin/carousel') navigate('/admin/carousel');
-    setSelectedProduct(null);
-    setActiveNav('admin-carousel');
-    setMobileNavOpen(false);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    navigateAdminSection('Carousel Manager');
   };
   const leaveAdminRoute = () => {
     const pathname = location.pathname.replace(/\/+$/, '') || '/';
-    if (pathname === '/admin' || pathname === '/admin/carousel' || pathname === '/account' || pathname === '/privacy-policy' || pathname.startsWith('/policies/') || pathname.startsWith('/products/')) {
+    if (pathname.startsWith('/admin') || pathname === '/account' || pathname === '/privacy-policy' || pathname.startsWith('/policies/') || pathname.startsWith('/products/')) {
       navigate('/');
       setSelectedProduct(null);
     }
@@ -592,7 +650,9 @@ function App() {
     setTimeout(() => document.getElementById('discover')?.scrollIntoView({ behavior: 'smooth' }), 0);
   };
   const syncSavedProduct = (rawProduct, created, previousProduct) => {
-    const savedProduct = productFromApi(rawProduct);
+    const storefrontProduct = { ...rawProduct };
+    delete storefrontProduct.sourcing;
+    const savedProduct = productFromApi(storefrontProduct);
     const wasVisible = previousProduct ? previousProduct.visible !== false : false;
     const isVisible = savedProduct.visible !== false;
     const totalDelta = (created && isVisible) || (!wasVisible && isVisible) ? 1 : wasVisible && !isVisible ? -1 : 0;
@@ -786,33 +846,20 @@ function App() {
         {isAdmin && activeNav === 'admin' && <AdminView
           products={catalog}
           token={token}
-          onOpenCarouselManager={openCarouselManager}
-          onOpen={(product) => setSelectedProduct(product)}
-          onNotify={notify}
-          onProductSaved={syncSavedProduct}
-        />}
-        {isAdmin && activeNav === 'admin-carousel' && <CarouselManagerPage
-          token={token}
+          section={adminSection}
+          detailId={adminDetailId}
           slides={carouselSlides}
           categories={availableCategories.filter((item) => item !== 'All Products')}
-          onSaved={saveCarouselSlides}
+          onNavigateSection={navigateAdminSection}
+          onCarouselSaved={saveCarouselSlides}
           onCategoriesSaved={setHomeCategories}
           onNotify={notify}
+          onProductSaved={syncSavedProduct}
           onUploadImage={(file) => uploadAdminImage(file, token)}
-          onBackToStore={() => {
-            navigate('/');
-            setActiveNav('shop');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
-          onBackToAdmin={() => {
-            navigate('/admin');
-            setActiveNav('admin');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
         />}
         </main>
 
-        <StoreFooter onSelectNav={selectNav} onNavigatePolicy={navigatePolicy} />
+        {activeNav !== 'admin' && <StoreFooter onSelectNav={selectNav} onNavigatePolicy={navigatePolicy} />}
       </div>
 
       <AnimatePresence>{cartOpen && <CartDrawer cart={activeCart} subtotal={subtotal} onClose={() => setCartOpen(false)} onQuantity={changeQuantity} onCheckout={() => { setCartOpen(false); setCheckoutOpen(true); }} />}</AnimatePresence>
@@ -1288,10 +1335,10 @@ function WalletView({ token, onNotify, onSignIn }) {
 }
 
 function AdminView({
-  products: catalog, token, onOpenCarouselManager,
-  onOpen, onNotify, onProductSaved,
+  products: catalog, token, section, detailId, slides, categories,
+  onNavigateSection, onCarouselSaved, onCategoriesSaved, onNotify,
+  onProductSaved, onUploadImage,
 }) {
-  const [tab, setTab] = useState('Overview');
   const [analytics, setAnalytics] = useState(null);
   const [adminProducts, setAdminProducts] = useState(catalog);
   const [adminOrders, setAdminOrders] = useState([]);
@@ -1302,17 +1349,17 @@ function AdminView({
   const [analyticsProduct, setAnalyticsProduct] = useState(null);
   const [addProductOpen, setAddProductOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
-  const [manageSchemas, setManageSchemas] = useState(false);
   const request = (path, options = {}) => apiRequest(path, { ...options, token });
+
   const loadAdminData = async () => {
     setLoading(true);
     setLoadError('');
     try {
       const [stats, listing, orders, schemas] = await Promise.all([
-        apiRequest('/admin/analytics', { token }),
-        apiRequest('/admin/products', { token }),
-        apiRequest('/admin/orders', { token }),
-        apiRequest('/admin/category-schemas', { token }),
+        request('/admin/analytics'),
+        request('/admin/products'),
+        request('/admin/orders'),
+        request('/admin/category-schemas'),
       ]);
       setAnalytics(stats);
       setAdminProducts(listing.items.map(productFromApi));
@@ -1327,16 +1374,16 @@ function AdminView({
   };
   const patchProduct = async (product, changes) => {
     try {
-      const { product: updated } = await request(`/admin/products/${product.id}`, { method: 'PATCH', body: JSON.stringify(changes) });
+      const { product: updated } = await request(`/admin/products/${product.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(changes),
+      });
       setAdminProducts((current) => current.map((item) => item.id === product.id ? productFromApi(updated) : item));
       onProductSaved(updated, false, product);
       onNotify(`${product.name} updated.`);
-    } catch (error) { onNotify(error.message); }
-  };
-  const uploadImage = async (file) => {
-    const result = await uploadAdminImage(file, token);
-    onNotify('Optimized WebP image uploaded to Cloudinary.');
-    return result.url;
+    } catch (error) {
+      onNotify(error.message);
+    }
   };
   const saveProduct = async (payload, productToEdit) => {
     try {
@@ -1362,7 +1409,9 @@ function AdminView({
       await request(`/admin/products/${product.id}`, { method: 'DELETE' });
       setAdminProducts((current) => current.filter((entry) => entry.id !== product.id));
       onNotify('Product deleted.');
-    } catch (error) { onNotify(error.message); }
+    } catch (error) {
+      onNotify(error.message);
+    }
   };
   const saveCategorySchema = async (schema) => {
     const { schema: saved } = await request('/admin/category-schemas', {
@@ -1378,15 +1427,35 @@ function AdminView({
     setCategorySchemas((current) => current.filter((entry) => entry.category !== categoryName));
     onNotify(`${categoryName} specification schema deleted.`);
   };
-  const verifyDelivery = async (order) => {
+  const updateOrder = async (order, changes) => {
     try {
-      const { cashback } = await request(`/orders/${encodeURIComponent(order.code)}/verify-delivery`, {
-        method: 'POST',
-        body: JSON.stringify({ otp: deliveryOtps[order.code] || '' }),
+      const { order: updated } = await request(`/admin/orders/${encodeURIComponent(order.code)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(changes),
       });
+      const nextOrder = { ...order, ...updated, user: order.user, items: order.items, shippingAddress: order.shippingAddress };
+      setAdminOrders((current) => current.map((item) => item.code === order.code ? nextOrder : item));
+      onNotify(`${order.code} updated.`);
+      return nextOrder;
+    } catch (error) {
+      onNotify(error.message);
+      throw error;
+    }
+  };
+  const verifyDelivery = async (order, otp) => {
+    try {
+      const { order: updated, cashback } = await request(`/orders/${encodeURIComponent(order.code)}/verify-delivery`, {
+        method: 'POST',
+        body: JSON.stringify({ otp }),
+      });
+      const nextOrder = { ...order, ...updated, user: order.user, items: order.items, shippingAddress: order.shippingAddress };
+      setAdminOrders((current) => current.map((item) => item.code === order.code ? nextOrder : item));
       onNotify(`Delivery verified. ৳${cashback.toLocaleString()} cashback credited.`);
-      await loadAdminData();
-    } catch (error) { onNotify(error.message); }
+      return nextOrder;
+    } catch (error) {
+      onNotify(error.message);
+      throw error;
+    }
   };
   useEffect(() => {
     if (!token) setAdminProducts(catalog);
@@ -1397,49 +1466,438 @@ function AdminView({
     const timer = setInterval(() => loadAdminData().catch((error) => onNotify(error.message)), 30000);
     return () => clearInterval(timer);
   }, [token]);
-  const chartData = analytics?.dailyRevenue?.map(({ _id, revenue }) => ({ day: _id.slice(5), sales: revenue })) || [];
-  return <section className="admin-page"><div className="admin-top"><div><div className="eyebrow"><span /> THE BACKSTAGE</div><h1>Admin <em>studio.</em></h1></div><button className="button button-outline" onClick={onOpenCarouselManager}><Sparkles size={15} /> Carousel manager</button></div><div className="admin-tabs">{['Overview','Products','Orders'].map((item) => <button key={item} className={tab === item ? 'active' : ''} onClick={() => setTab(item)}>{item}</button>)}<span><span className="live-dot" /> CONNECTED</span></div>
-    {loading && !analytics && <div className="data-state" role="status"><span className="loading-spinner" /> Loading admin data…</div>}
-    {loadError && <div className="data-state data-state-error" role="alert"><span>{loadError}</span><button className="button button-outline" type="button" disabled={loading} onClick={() => loadAdminData().catch((error) => onNotify(error.message))}>{loading ? 'Retrying…' : 'Try again'}</button></div>}
-    {tab === 'Overview' && analytics && <><div className="metric-grid"><Metric label="Sales today" value={formatPrice(analytics.todaySales)} change="paid orders" icon={Wallet} /><Metric label="Revenue this month" value={formatPrice(analytics.monthlyRevenue)} change="paid orders" icon={ArrowUpRight} /><Metric label="Orders this month" value={analytics.monthlyOrderVolume.toLocaleString()} change="all statuses" icon={Package} /><Metric label="Active products" value={adminProducts.filter((product) => product.visible).length.toLocaleString()} change="visible now" icon={Sparkles} /></div><div className="analytics-grid"><div className="chart-card"><div className="chart-heading"><div><span>REVENUE OVERVIEW</span><h3>Last 30 days</h3></div></div><div className="chart-legend"><i /> Sales <strong>{formatPrice(analytics.monthlyRevenue)}</strong><span>verified paid orders</span></div><div className="chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={chartData} margin={{ top: 10, right: 3, left: -25, bottom: 0 }}><defs><linearGradient id="salesFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#64896d" stopOpacity={0.19} /><stop offset="95%" stopColor="#64896d" stopOpacity={0} /></linearGradient></defs><CartesianGrid vertical={false} stroke="#e9ede8" strokeDasharray="3 5" /><XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill: '#9aa39a', fontSize: 11 }} /><Tooltip formatter={(value) => [formatPrice(value), 'Revenue']} /><Area type="monotone" dataKey="sales" stroke="#64896d" strokeWidth={2.6} fill="url(#salesFill)" /></AreaChart></ResponsiveContainer></div></div><div className="top-products"><div className="chart-heading"><div><span>PRODUCT SPOTLIGHT</span><h3>Top sellers</h3></div><button onClick={() => setTab('Products')}>See all <ArrowRight size={13} /></button></div>{analytics.topProducts.map((item, index) => { const product = adminProducts.find((entry) => entry.id === item._id); return <button className="spotlight-row" key={item._id} onClick={async () => { try {     const growth = await request(`/admin/products/${item._id}/analytics`); setAnalyticsProduct({ ...productFromApi(growth.product), sold: growth.totalUnitsSold, stock: growth.inventory, interestHistory: growth.interest.map((point) => ({ day: point._id.slice(5), interest: point.views })) }); } catch (error) { onNotify(error.message); } }}><span className="spotlight-rank">0{index + 1}</span><img src={product?.image || ''} alt="" /><span><b>{item.name}</b><small>{item.unitsSold} sold · {item.stock} in stock</small></span><strong>{item.unitsSold}<ArrowUpRight size={12} /></strong></button>; })}</div></div>{analyticsProduct && <ProductGrowth product={analyticsProduct} onClose={() => setAnalyticsProduct(null)} />}<div className="admin-footnote"><ShieldCheck size={15} /> Analytics reflect orders recorded in the database.</div></>}
-    {tab === 'Products' && <div className="inventory-card">
-      <div className="inventory-heading">
-        <div><h3>Your lovely inventory</h3><span>Changes are saved directly to the catalog.</span></div>
-        <div className="inventory-heading-actions">
-          <button className="button button-outline" onClick={() => setManageSchemas((open) => !open)}><SlidersHorizontal size={14} /> Category specs</button>
-          <button className="button button-outline" onClick={() => { setEditingProduct(null); setAddProductOpen((open) => !open); }}><Plus size={14} /> Add product</button>
+
+  const revenueChange = analytics?.previousMonthlyRevenue
+    ? Math.round(((analytics.monthlyRevenue - analytics.previousMonthlyRevenue) / analytics.previousMonthlyRevenue) * 100)
+    : analytics?.monthlyRevenue ? 100 : 0;
+  const monthlyProgress = Math.min(100, Math.max(0, revenueChange));
+  const chart30Days = buildAdminRevenueChart(analytics?.dailyRevenue || [], 30);
+  const chart7Days = buildAdminRevenueChart(analytics?.weeklyRevenue || [], 7);
+  const paymentTotal = (analytics?.paymentMethods || []).reduce((total, method) => total + method.orders, 0);
+  const pageTitle = detailId ? (section === 'Users' ? 'Customer details' : 'Order details') : section;
+
+  return <section className="admin-page" aria-labelledby="admin-dashboard-title">
+    <header className="admin-dashboard-heading">
+      <div><span>BAZAR MAX · ADMINISTRATION</span><h1 id="admin-dashboard-title">{pageTitle}</h1></div>
+      {loading && <span className="admin-sync-status" role="status"><span className="loading-dot" /> Updating dashboard data</span>}
+    </header>
+    <nav className="admin-tabs" aria-label="Admin dashboard sections">
+      {ADMIN_SECTIONS.map((item) => <button
+        type="button"
+        key={item}
+        className={section === item ? 'active' : ''}
+        aria-current={section === item ? 'page' : undefined}
+        onClick={() => onNavigateSection(item)}
+      >{item}</button>)}
+    </nav>
+    {loadError && <div className="data-state data-state-error" role="alert">
+      <span>{loadError}</span>
+      <button className="button button-outline" type="button" disabled={loading} onClick={() => loadAdminData().catch((error) => onNotify(error.message))}>
+        {loading ? 'Refreshing…' : 'Retry loading'}
+      </button>
+    </div>}
+    {loading && !analytics && <div className="data-state" role="status"><span className="loading-spinner" /> Loading administrator data…</div>}
+
+    {section === 'Overview' && analytics && <div className="admin-overview">
+      <div className="metric-grid">
+        <Metric label="Sales today" value={formatPrice(analytics.todaySales)} change="verified payments" icon={Wallet} />
+        <Metric label="Monthly revenue" value={formatPrice(analytics.monthlyRevenue)} change="month to date" icon={ArrowUpRight} />
+        <Metric label="Orders this month" value={analytics.monthlyOrderVolume.toLocaleString()} change="all statuses" icon={Package} />
+        <Metric label="Visible products" value={adminProducts.filter((product) => product.visible !== false).length.toLocaleString()} change="storefront catalog" icon={Sparkles} />
+      </div>
+      <section className="monthly-progress-card">
+        <div><span>MONTHLY REVENUE PROGRESS</span><b>{revenueChange >= 0 ? '+' : ''}{revenueChange}% <small>vs same period last month</small></b></div>
+        <div className="monthly-progress-track" aria-label={`${monthlyProgress}% progress compared with last month`}><span style={{ width: `${monthlyProgress}%` }} /></div>
+        <p>{formatPrice(analytics.monthlyRevenue)} this month <span>Previous period: {formatPrice(analytics.previousMonthlyRevenue)}</span></p>
+      </section>
+      <div className="admin-overview-grid">
+        <AdminRevenueChart title="Last 30 days" data={chart30Days} description="Paid order revenue by day" gradientId="revenue30" />
+        <AdminRevenueChart title="Last 7 days" data={chart7Days} description="Daily sales this week" gradientId="revenue7" />
+        <section className="payment-distribution-card">
+          <div className="chart-heading"><div><span>PAYMENT CHANNELS · 30 DAYS</span><h3>Payment distribution</h3></div></div>
+          {paymentTotal ? <div className="payment-distribution-list">{analytics.paymentMethods.map((method) => {
+            const percentage = Math.round((method.orders / paymentTotal) * 100);
+            return <div className="payment-distribution-row" key={method._id}>
+              <div><b>{paymentMethodLabel(method._id)}</b><span>{method.orders} orders · {formatPrice(method.revenue)}</span></div>
+              <strong>{percentage}%</strong>
+              <span className="payment-distribution-track"><i style={{ width: `${percentage}%` }} /></span>
+            </div>;
+          })}</div> : <p className="empty-search">Payment activity will appear here.</p>}
+        </section>
+        <div className="top-products">
+          <div className="chart-heading"><div><span>PRODUCT SPOTLIGHT</span><h3>Top sellers</h3></div><button type="button" onClick={() => onNavigateSection('Products')}>Manage products <ArrowRight size={13} /></button></div>
+          {(analytics.topProducts || []).map((item, index) => {
+            const product = adminProducts.find((entry) => entry.id === item._id);
+            return <button className="spotlight-row" key={item._id} onClick={async () => {
+              try {
+                const growth = await request(`/admin/products/${item._id}/analytics`);
+                setAnalyticsProduct({
+                  ...productFromApi(growth.product),
+                  sold: growth.totalUnitsSold,
+                  stock: growth.inventory,
+                  interestHistory: growth.interest.map((point) => ({ day: point._id.slice(5), interest: point.views })),
+                });
+              } catch (error) {
+                onNotify(error.message);
+              }
+            }}>
+              <span className="spotlight-rank">0{index + 1}</span><img src={product?.image || ''} alt="" />
+              <span><b>{item.name}</b><small>{item.unitsSold} sold · {item.stock} in stock</small></span>
+              <strong>{item.unitsSold}<ArrowUpRight size={12} /></strong>
+            </button>;
+          })}
         </div>
       </div>
-      {manageSchemas && <CategorySchemaManager schemas={categorySchemas} onSave={saveCategorySchema} onDelete={deleteCategorySchema} onClose={() => setManageSchemas(false)} />}
+      {analyticsProduct && <ProductGrowth product={analyticsProduct} onClose={() => setAnalyticsProduct(null)} />}
+      <div className="admin-footnote"><ShieldCheck size={15} /> Sales analytics include verified paid orders.</div>
+    </div>}
+
+    {section === 'Users' && (detailId
+      ? <AdminUserDetail token={token} userId={detailId} onBack={() => onNavigateSection('Users')} onViewOrder={(code) => onNavigateSection('Orders', code)} />
+      : <AdminUsersView token={token} onViewUser={(id) => onNavigateSection('Users', id)} />)}
+    {section === 'Orders' && (detailId
+      ? <AdminOrderDetail
+        token={token}
+        orderCode={detailId}
+        onBack={() => onNavigateSection('Orders')}
+        onUpdate={updateOrder}
+        onVerifyDelivery={verifyDelivery}
+      />
+      : <AdminOrdersView orders={adminOrders} onViewOrder={(code) => onNavigateSection('Orders', code)} onUpdate={updateOrder} onVerifyDelivery={verifyDelivery} />)}
+
+    {section === 'Products' && <div className="inventory-card">
+      <div className="inventory-heading">
+        <div><h3>Product catalog</h3><span>Manage product details, pricing, availability, and private sourcing records.</span></div>
+        <div className="inventory-heading-actions">
+          <button className="button button-outline" type="button" onClick={() => { setEditingProduct(null); setAddProductOpen((open) => !open); }}><Plus size={14} /> Add product</button>
+        </div>
+      </div>
       {(addProductOpen || editingProduct) && <AdminProductForm
         key={editingProduct?.id || 'new-product'}
         product={editingProduct}
         categorySchemas={categorySchemas}
-        onUploadImage={uploadImage}
+        onUploadImage={onUploadImage}
         onCancel={() => { setAddProductOpen(false); setEditingProduct(null); }}
         onSave={(payload) => saveProduct(payload, editingProduct)}
       />}
       <div className="inventory-table">
         <div className="inventory-row inventory-labels"><span>PRODUCT</span><span>PRICE</span><span>STOCK</span><span>UNITS SOLD</span><span>VISIBILITY</span></div>
         {adminProducts.map((product) => <div className="inventory-row" key={product.id}>
-          <button className="inventory-product" onClick={() => onOpen(product)}><img src={product.image} alt="" /><span><b>{product.name}</b><small>{product.category}</small></span></button>
+          <button className="inventory-product" type="button" onClick={() => { setAddProductOpen(false); setEditingProduct(product); }}>
+            <img src={product.image} alt="" /><span><b>{product.name}</b><small>{product.category}</small></span>
+          </button>
           <label className="inventory-edit"><span className="sr-only">Price for {product.name}</span><input type="number" min="1" defaultValue={product.price} onBlur={(event) => { const price = Number(event.target.value); if (price > 0 && price !== product.price) patchProduct(product, { price }); }} /><small>৳</small></label>
           <label className="inventory-edit"><span className="sr-only">Stock for {product.name}</span><input type="number" min="0" defaultValue={product.stock} onBlur={(event) => { const stock = Number(event.target.value); if (stock >= 0 && stock !== product.stock) patchProduct(product, { stock }); }} /><small>units</small></label>
           <span>{product.sold}<small>total sold</small></span>
           <div className="inventory-actions">
-            <button className="sale-toggle" onClick={() => { setAddProductOpen(false); setEditingProduct(product); }}>Edit details</button>
-            <button className={product.visible === false ? 'visibility-toggle off' : 'visibility-toggle'} onClick={() => patchProduct(product, { visible: product.visible === false })}><i />{product.visible === false ? 'Hidden' : 'Visible'}</button>
-            <button className="sale-toggle" onClick={() => { const startsAt = new Date(); const endsAt = new Date(Date.now() + 60 * 60 * 1000); const active = !product.flashSale?.active; const price = Math.max(1, Math.floor(product.price * 0.9)); patchProduct(product, { flashSale: { active, price, startsAt, endsAt } }); }}>{product.flashSale?.active ? 'Pause sale' : 'Flash sale'}</button>
-            <button className="sale-toggle" onClick={() => deleteProduct(product)}>Delete</button>
+            <button className="sale-toggle" type="button" onClick={() => { setAddProductOpen(false); setEditingProduct(product); }}>Edit details</button>
+            <button className={product.visible === false ? 'visibility-toggle off' : 'visibility-toggle'} type="button" onClick={() => patchProduct(product, { visible: product.visible === false })}><i />{product.visible === false ? 'Hidden' : 'Visible'}</button>
+            <button className="sale-toggle" type="button" onClick={() => { const startsAt = new Date(); const endsAt = new Date(Date.now() + 60 * 60 * 1000); const active = !product.flashSale?.active; const price = Math.max(1, Math.floor(product.price * 0.9)); patchProduct(product, { flashSale: { active, price, startsAt, endsAt } }); }}>{product.flashSale?.active ? 'Pause sale' : 'Flash sale'}</button>
+            <button className="sale-toggle" type="button" onClick={() => deleteProduct(product)}>Delete</button>
           </div>
         </div>)}
+        {!adminProducts.length && <p className="empty-search">No products in the catalog yet.</p>}
       </div>
     </div>}
-    {tab === 'Orders' && <div className="inventory-card order-admin"><div className="inventory-heading"><div><h3>Orders coming through</h3><span>Delivery completion remains OTP protected.</span></div></div>{adminOrders.map((order) => <div className="admin-order-row" key={order.code}><b>{order.code}</b><span>{formatPrice(order.total)}</span><select aria-label={`Update status for ${order.code}`} value={order.status} onChange={(event) => request(`/admin/orders/${order.code}`, { method: 'PATCH', body: JSON.stringify({ status: event.target.value }) }).then(() => { onNotify(`${order.code} updated.`); loadAdminData().catch((error) => onNotify(error.message)); }).catch((error) => onNotify(error.message))}><option value="processing">Processing</option><option value="shipped">Shipped</option><option value="out_for_delivery">Out for delivery</option><option value="cancelled">Cancelled</option><option value="delivered" disabled>Delivered (OTP)</option></select><select aria-label={`Payment status for ${order.code}`} value={order.paymentStatus} onChange={(event) => request(`/admin/orders/${order.code}`, { method: 'PATCH', body: JSON.stringify({ paymentStatus: event.target.value }) }).then(() => { onNotify(`${order.code} payment status updated.`); loadAdminData().catch((error) => onNotify(error.message)); }).catch((error) => onNotify(error.message))}><option value="pending">Payment pending</option><option value="paid">Verified paid</option><option value="failed">Payment failed</option><option value="refunded" disabled>Refunded</option></select>{order.status === 'out_for_delivery' && <div className="delivery-verify"><input inputMode="numeric" maxLength="6" placeholder="6-digit OTP" aria-label={`Delivery OTP for ${order.code}`} value={deliveryOtps[order.code] || ''} onChange={(event) => setDeliveryOtps((state) => ({ ...state, [order.code]: event.target.value.replace(/\D/g, '').slice(0, 6) }))} /><button className="button button-dark" onClick={() => verifyDelivery(order)}>Verify delivery</button></div>}</div>)}</div>}
+
+    {section === 'Categories' && <div className="admin-category-management">
+      <div className="admin-section-intro"><h2>Store categories</h2><p>Manage the storefront category cards and the product attributes available for each category.</p></div>
+      <HomeCategoryManager token={token} onNotify={onNotify} onUploadImage={onUploadImage} onSaved={onCategoriesSaved} />
+      <CategorySchemaManager schemas={categorySchemas} onSave={saveCategorySchema} onDelete={deleteCategorySchema} />
+    </div>}
+    {section === 'Carousel Manager' && <CarouselManagerPage
+      token={token}
+      slides={slides}
+      categories={categories}
+      onSaved={onCarouselSaved}
+      onNotify={onNotify}
+      onUploadImage={onUploadImage}
+    />}
   </section>;
 }
 
-function CategorySchemaManager({ schemas, onSave, onDelete, onClose }) {
+function buildAdminRevenueChart(rows, days) {
+  const revenueByDate = new Map(rows.map(({ _id, revenue }) => [_id, revenue]));
+  const bangladeshNow = new Date(Date.now() + 6 * 60 * 60 * 1000);
+  return Array.from({ length: days }, (_, index) => {
+    const date = new Date(Date.UTC(
+      bangladeshNow.getUTCFullYear(),
+      bangladeshNow.getUTCMonth(),
+      bangladeshNow.getUTCDate() - (days - index - 1),
+    ));
+    const key = date.toISOString().slice(0, 10);
+    return {
+      day: date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }),
+      sales: revenueByDate.get(key) || 0,
+    };
+  });
+}
+
+function paymentMethodLabel(method) {
+  return ({ bkash: 'bKash', nagad: 'Nagad', rocket: 'Rocket', wallet: 'Wallet', cod: 'Cash on delivery' })[method] || 'Other';
+}
+
+function AdminRevenueChart({ title, data, description, gradientId }) {
+  const total = data.reduce((sum, day) => sum + day.sales, 0);
+  return <section className="chart-card">
+    <div className="chart-heading"><div><span>{description.toUpperCase()}</span><h3>{title}</h3></div></div>
+    <div className="chart-legend"><i /> Revenue <strong>{formatPrice(total)}</strong><span>verified payments</span></div>
+    <div className="chart"><ResponsiveContainer width="100%" height="100%">
+      <AreaChart data={data} margin={{ top: 10, right: 3, left: -25, bottom: 0 }}>
+        <defs><linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#64896d" stopOpacity={0.19} /><stop offset="95%" stopColor="#64896d" stopOpacity={0} /></linearGradient></defs>
+        <CartesianGrid vertical={false} stroke="#e9ede8" strokeDasharray="3 5" />
+        <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill: '#9aa39a', fontSize: 11 }} minTickGap={20} />
+        <Tooltip formatter={(value) => [formatPrice(value), 'Revenue']} />
+        <Area type="monotone" dataKey="sales" stroke="#64896d" strokeWidth={2.6} fill={`url(#${gradientId})`} />
+      </AreaChart>
+    </ResponsiveContainer></div>
+  </section>;
+}
+
+function AdminUsersView({ token, onViewUser }) {
+  const [data, setData] = useState(null);
+  const [search, setSearch] = useState('');
+  const [createdWithin, setCreatedWithin] = useState('');
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    const params = new URLSearchParams({ page: String(page) });
+    if (search.trim()) params.set('search', search.trim());
+    if (createdWithin) params.set('createdWithin', createdWithin);
+    const timer = setTimeout(() => {
+      setLoading(true);
+      setError('');
+      apiRequest(`/admin/users?${params}`, { token, signal: controller.signal })
+        .then((result) => { if (active) setData(result); })
+        .catch((requestError) => { if (active) setError(requestError.message); })
+        .finally(() => { if (active) setLoading(false); });
+    }, 180);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [token, search, createdWithin, page, retry]);
+
+  const signupMetrics = data?.signups || { total: 0, today: 0, week: 0, month: 0 };
+  return <section className="admin-user-management">
+    <div className="metric-grid admin-signup-metrics">
+      <Metric label="Customers" value={signupMetrics.total.toLocaleString()} change="registered accounts" icon={UserRound} />
+      <Metric label="Signed up today" value={signupMetrics.today.toLocaleString()} change="since midnight" icon={Clock3} />
+      <Metric label="This week" value={signupMetrics.week.toLocaleString()} change="new customers" icon={ArrowUpRight} />
+      <Metric label="This month" value={signupMetrics.month.toLocaleString()} change="new customers" icon={CalendarDays} />
+    </div>
+    <div className="admin-list-toolbar">
+      <label className="admin-search"><Search size={16} /><input value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} placeholder="Search name, email or phone" /></label>
+      <div className="admin-date-filters" aria-label="Filter users by creation date">
+        {[['', 'All time'], ['today', 'Today'], ['week', 'This week'], ['month', 'This month']].map(([value, label]) => <button type="button" key={value || 'all'} className={createdWithin === value ? 'active' : ''} aria-pressed={createdWithin === value} onClick={() => { setPage(1); setCreatedWithin(value); }}>{label}</button>)}
+      </div>
+    </div>
+    {error && <div className="data-state data-state-error" role="alert"><span>{error}</span><button className="button button-outline" type="button" onClick={() => setRetry((current) => current + 1)}>Retry</button></div>}
+    <div className="admin-data-table-wrap" aria-busy={loading}>
+      <table className="admin-data-table">
+        <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Favorite products</th><th>Signed up</th><th><span className="sr-only">Actions</span></th></tr></thead>
+        <tbody>
+          {(data?.users || []).map((customer) => <tr key={customer._id}>
+            <td><b>{customer.name}</b></td>
+            <td>{customer.email}</td>
+            <td>{customer.phone || '—'}</td>
+            <td>{customer.favoriteProducts?.length
+              ? <span>{customer.favoriteProducts.slice(0, 2).map((product) => product.name).join(', ')}{customer.favoriteProducts.length > 2 ? ` +${customer.favoriteProducts.length - 2}` : ''}</span>
+              : <span className="admin-muted">None saved</span>}</td>
+            <td>{formatAdminDate(customer.createdAt)}</td>
+            <td><button className="admin-view-button" type="button" onClick={() => onViewUser(customer._id)}>View <Eye size={14} /></button></td>
+          </tr>)}
+        </tbody>
+      </table>
+      {loading && <div className="admin-table-state" role="status"><span className="loading-spinner" /> Loading customers…</div>}
+      {!loading && !error && !data?.users?.length && <div className="admin-table-state">No customers match this search.</div>}
+    </div>
+    {data?.total > 0 && <div className="admin-pagination"><span>{data.total.toLocaleString()} customers · page {data.page} of {data.pages}</span><div>
+      <button className="button button-outline" type="button" disabled={page <= 1 || loading} onClick={() => setPage((current) => current - 1)}>Previous</button>
+      <button className="button button-outline" type="button" disabled={page >= data.pages || loading} onClick={() => setPage((current) => current + 1)}>Next</button>
+    </div></div>}
+  </section>;
+}
+
+function AdminUserDetail({ token, userId, onBack, onViewOrder }) {
+  const [detail, setDetail] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    setLoading(true);
+    setError('');
+    apiRequest(`/admin/users/${encodeURIComponent(userId)}`, { token, signal: controller.signal })
+      .then((result) => { if (active) setDetail(result); })
+      .catch((requestError) => { if (active) setError(requestError.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; controller.abort(); };
+  }, [token, userId, retry]);
+  if (loading) return <div className="data-state" role="status"><span className="loading-spinner" /> Loading customer profile…</div>;
+  if (error) return <div className="data-state data-state-error" role="alert"><span>{error}</span><button className="button button-outline" type="button" onClick={() => setRetry((current) => current + 1)}>Retry</button><button className="button button-outline" type="button" onClick={onBack}>Back to users</button></div>;
+  if (!detail) return null;
+  const { user: customer, orders, orderCount } = detail;
+  return <section className="admin-detail-page">
+    <button className="admin-back-link" type="button" onClick={onBack}><ArrowRight className="back-arrow" size={15} /> Back to users</button>
+    <div className="admin-detail-heading"><div><span>CUSTOMER PROFILE</span><h2>{customer.name}</h2><p>{customer.email}</p></div><span className="admin-detail-date">Joined {formatAdminDate(customer.createdAt)}</span></div>
+    <div className="admin-detail-grid">
+      <section className="admin-detail-card"><h3>Contact and account</h3><dl>
+        <div><dt>Username</dt><dd>{customer.username || '—'}</dd></div>
+        <div><dt>Phone</dt><dd>{customer.phone || '—'}</dd></div>
+        <div><dt>Email verified</dt><dd>{customer.emailVerified ? 'Verified' : 'Not verified'}</dd></div>
+        <div><dt>Last active</dt><dd>{customer.lastLoginAt ? formatAdminDate(customer.lastLoginAt) : '—'}</dd></div>
+        <div><dt>Wallet balance</dt><dd>{formatPrice(customer.walletBalance || 0)}</dd></div>
+      </dl></section>
+      <section className="admin-detail-card"><h3>Favorite products <span>{customer.favoriteProducts?.length || 0}</span></h3>
+        {customer.favoriteProducts?.length
+          ? <ul className="admin-favorites-list">{customer.favoriteProducts.map((product) => <li key={product._id}><img src={product.images?.[0] || ''} alt="" /><span><b>{product.name}</b><small>{product.slug}</small></span></li>)}</ul>
+          : <p className="admin-muted">This customer has not saved any products.</p>}
+      </section>
+      <section className="admin-detail-card admin-address-card"><h3>Delivery addresses</h3>
+        {customer.addressBook?.length
+          ? customer.addressBook.map((address, index) => <div className="admin-address-item" key={`${address._id || address.address}-${index}`}><b>{address.label || 'Address'}{address.isDefault ? ' · Default' : ''}</b><span>{address.recipient || customer.name} · {address.phone || customer.phone || 'No phone'}</span><p>{address.address}, {address.district}{address.postalCode ? ` ${address.postalCode}` : ''}</p></div>)
+          : <p className="admin-muted">No saved delivery addresses.</p>}
+      </section>
+    </div>
+    <section className="admin-detail-card admin-customer-orders"><div className="admin-detail-card-heading"><h3>Recent orders <span>{orderCount}</span></h3></div>
+      {orders.length ? orders.map((order) => <button type="button" className="admin-customer-order" key={order.code} onClick={() => onViewOrder(order.code)}>
+        <span><b>{order.code}</b><small>{formatAdminDate(order.createdAt)} · {order.items.length} items</small></span><span>{formatPrice(order.total)}</span><span className={`admin-status-chip status-${order.status}`}>{formatOrderStatus(order.status)}</span><ArrowRight size={15} />
+      </button>) : <p className="admin-muted">This customer has no orders yet.</p>}
+    </section>
+  </section>;
+}
+
+function AdminOrdersView({ orders, onViewOrder, onUpdate, onVerifyDelivery }) {
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [deliveryOtps, setDeliveryOtps] = useState({});
+  const filteredOrders = useMemo(() => orders.filter((order) => {
+    const query = search.trim().toLowerCase();
+    const matchesSearch = !query || [order.code, order.user?.name, order.user?.email, order.shippingAddress?.phone]
+      .some((value) => String(value || '').toLowerCase().includes(query));
+    return matchesSearch && (statusFilter === 'all' || order.status === statusFilter);
+  }), [orders, search, statusFilter]);
+  const update = (order, key, value) => onUpdate(order, { [key]: value }).catch(() => undefined);
+  return <section className="admin-order-management">
+    <div className="admin-list-toolbar">
+      <label className="admin-search"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search order, customer or phone" /></label>
+      <label className="admin-status-filter">Status<select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+        <option value="all">All statuses</option>
+        {['pending_payment', 'processing', 'shipped', 'out_for_delivery', 'delivered', 'cancelled'].map((status) => <option value={status} key={status}>{formatOrderStatus(status)}</option>)}
+      </select></label>
+    </div>
+    <div className="inventory-card order-admin">
+      <div className="inventory-heading"><div><h3>Order management</h3><span>{orders.length.toLocaleString()} recent orders · delivery completion is OTP protected.</span></div></div>
+      {filteredOrders.map((order) => <article className="admin-order-row admin-order-table-row" key={order.code}>
+        <button className="admin-order-link" type="button" onClick={() => onViewOrder(order.code)}>
+          <b>{order.code}</b><small>{order.user?.name || order.shippingAddress?.recipient || 'Customer'} · {formatAdminDate(order.createdAt)}</small>
+        </button>
+        <span>{formatPrice(order.total)}<small>{paymentMethodLabel(order.paymentMethod)}</small></span>
+        <label><span className="sr-only">Update status for {order.code}</span><select value={order.status} disabled={['delivered', 'cancelled'].includes(order.status)} onChange={(event) => update(order, 'status', event.target.value)}>
+          <option value="pending_payment" disabled>Payment pending</option><option value="processing">Processing</option><option value="shipped">Shipped</option><option value="out_for_delivery">Out for delivery</option><option value="cancelled">Cancelled</option><option value="delivered" disabled>Delivered (OTP)</option>
+        </select></label>
+        <label><span className="sr-only">Payment status for {order.code}</span><select value={order.paymentStatus} onChange={(event) => update(order, 'paymentStatus', event.target.value)}>
+          <option value="pending">Payment pending</option><option value="paid">Verified paid</option><option value="failed">Payment failed</option><option value="refunded" disabled>Refunded</option>
+        </select></label>
+        {order.status === 'out_for_delivery' ? <div className="delivery-verify">
+          <input inputMode="numeric" maxLength="6" placeholder="6-digit OTP" aria-label={`Delivery OTP for ${order.code}`} value={deliveryOtps[order.code] || ''} onChange={(event) => setDeliveryOtps((current) => ({ ...current, [order.code]: event.target.value.replace(/\D/g, '').slice(0, 6) }))} />
+          <button className="button button-dark" type="button" onClick={() => onVerifyDelivery(order, deliveryOtps[order.code] || '').then(() => setDeliveryOtps((current) => ({ ...current, [order.code]: '' }))).catch(() => undefined)}>Verify</button>
+        </div> : <button className="admin-view-button" type="button" onClick={() => onViewOrder(order.code)}>Details <Eye size={14} /></button>}
+      </article>)}
+      {!filteredOrders.length && <p className="empty-search">{orders.length ? 'No orders match the selected filters.' : 'No orders have been placed yet.'}</p>}
+    </div>
+  </section>;
+}
+
+function AdminOrderDetail({ token, orderCode, onBack, onUpdate, onVerifyDelivery }) {
+  const [order, setOrder] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [otp, setOtp] = useState('');
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    setLoading(true);
+    setError('');
+    apiRequest(`/admin/orders/${encodeURIComponent(orderCode)}`, { token, signal: controller.signal })
+      .then(({ order: result }) => { if (active) setOrder(result); })
+      .catch((requestError) => { if (active) setError(requestError.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; controller.abort(); };
+  }, [token, orderCode, retry]);
+  if (loading) return <div className="data-state" role="status"><span className="loading-spinner" /> Loading order details…</div>;
+  if (error && !order) return <div className="data-state data-state-error" role="alert"><span>{error}</span><button className="button button-outline" type="button" onClick={() => setRetry((current) => current + 1)}>Retry</button><button className="button button-outline" type="button" onClick={onBack}>Back to orders</button></div>;
+  if (!order) return null;
+  const update = async (changes) => {
+    try {
+      const updated = await onUpdate(order, changes);
+      setOrder(updated);
+    } catch (updateError) {
+      setError(updateError.message);
+    }
+  };
+  const verify = async () => {
+    try {
+      const updated = await onVerifyDelivery(order, otp);
+      setOrder(updated);
+      setOtp('');
+    } catch (verifyError) {
+      setError(verifyError.message);
+    }
+  };
+  return <section className="admin-detail-page">
+    <button className="admin-back-link" type="button" onClick={onBack}><ArrowRight className="back-arrow" size={15} /> Back to orders</button>
+    <div className="admin-detail-heading"><div><span>ORDER DETAILS</span><h2>{order.code}</h2><p>Placed {formatAdminDate(order.createdAt)}</p></div><span className={`admin-status-chip status-${order.status}`}>{formatOrderStatus(order.status)}</span></div>
+    <div className="admin-order-detail-grid">
+      <section className="admin-detail-card admin-order-items-card"><h3>Items ordered <span>{order.items.length}</span></h3>
+        {order.items.map((item, index) => <article className="admin-order-item" key={`${item.product}-${index}`}>
+          <div><b>{item.name}</b><span>{item.quantity} × {formatPrice(item.unitPrice)}</span></div>
+          <strong>{formatPrice(item.quantity * item.unitPrice)}</strong>
+          {Object.keys(item.attributes || {}).length > 0 && <dl className="admin-order-attributes">{Object.entries(item.attributes).map(([key, value]) => <div key={key}><dt>{key.replace(/[_-]/g, ' ')}</dt><dd>{String(value)}</dd></div>)}</dl>}
+        </article>)}
+        <div className="admin-order-total"><span>Total</span><strong>{formatPrice(order.total)}</strong></div>
+      </section>
+      <section className="admin-detail-card"><h3>Customer</h3><dl>
+        <div><dt>Name</dt><dd>{order.user?.name || order.shippingAddress?.recipient || '—'}</dd></div>
+        <div><dt>Email</dt><dd>{order.user?.email || '—'}</dd></div>
+        <div><dt>Phone</dt><dd>{order.user?.phone || order.shippingAddress?.phone || '—'}</dd></div>
+        <div><dt>Customer since</dt><dd>{order.user?.createdAt ? formatAdminDate(order.user.createdAt) : '—'}</dd></div>
+      </dl><h3 className="admin-subheading">Delivery address</h3><p className="admin-address-copy">{order.shippingAddress?.recipient}<br />{order.shippingAddress?.phone}<br />{order.shippingAddress?.address}, {order.shippingAddress?.district}</p></section>
+      <section className="admin-detail-card admin-order-controls"><h3>Status and payment</h3>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <label>Order status<select value={order.status} disabled={['delivered', 'cancelled'].includes(order.status)} onChange={(event) => update({ status: event.target.value })}>
+          <option value="pending_payment" disabled>Payment pending</option><option value="processing">Processing</option><option value="shipped">Shipped</option><option value="out_for_delivery">Out for delivery</option><option value="cancelled">Cancelled</option><option value="delivered" disabled>Delivered (OTP)</option>
+        </select></label>
+        <label>Payment method<input value={paymentMethodLabel(order.paymentMethod)} readOnly /></label>
+        <label>Payment status<select value={order.paymentStatus} onChange={(event) => update({ paymentStatus: event.target.value })}>
+          <option value="pending">Pending</option><option value="paid">Verified paid</option><option value="failed">Failed</option><option value="refunded" disabled>Refunded</option>
+        </select></label>
+        {order.status === 'out_for_delivery' && <div className="admin-delivery-otp"><label>Delivery verification code<input inputMode="numeric" maxLength="6" value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))} /></label><button className="button button-dark" type="button" onClick={verify} disabled={otp.length !== 6}>Verify delivery</button></div>}
+      </section>
+    </div>
+  </section>;
+}
+
+function formatAdminDate(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function formatOrderStatus(status) {
+  return String(status || '').split('_').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+}
+
+function CategorySchemaManager({ schemas, onSave, onDelete }) {
   const [category, setCategory] = useState('');
   const [fields, setFields] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -1474,7 +1932,7 @@ function CategorySchemaManager({ schemas, onSave, onDelete, onClose }) {
     }
   };
   return <section className="category-schema-manager">
-    <div className="category-schema-heading"><div><b>Category-specific product specifications</b><small>Define size, color, material, and technical attributes for each category.</small></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close schema editor"><X size={16} /></button></div>
+    <div className="category-schema-heading"><div><b>Category-specific product specifications</b><small>Define size, color, material, and technical attributes for each category.</small></div></div>
     <div className="category-schema-saved">{schemas.map((schema) => <div key={schema.category}><button type="button" onClick={() => selectSchema(schema)}>{schema.category} <small>{schema.fields.length} fields</small></button><button type="button" className="text-link" onClick={() => onDelete(schema.category).catch((deleteError) => setError(deleteError.message))}>Delete</button></div>)}</div>
     <form onSubmit={submit}>
       <label>Category name<input value={category} onChange={(event) => setCategory(event.target.value)} required maxLength={80} placeholder="e.g. Fashion or Electronics" /></label>
@@ -1507,6 +1965,13 @@ function AdminProductForm({ product, categorySchemas, onUploadImage, onCancel, o
   });
   const [media, setMedia] = useState(initialMedia);
   const [attributes, setAttributes] = useState(product?.attributes || {});
+  const [sourcing, setSourcing] = useState({
+    supplierLocation: product?.sourcing?.supplierLocation || '',
+    supplierContact: product?.sourcing?.supplierContact || '',
+    originalCost: String(product?.sourcing?.originalCost ?? 0),
+    shippingCost: String(product?.sourcing?.shippingCost ?? 0),
+    marketingCost: String(product?.sourcing?.marketingCost ?? 0),
+  });
   const [imageUrl, setImageUrl] = useState('');
   const [videoUrl, setVideoUrl] = useState(product?.videoUrl || initialMedia.find((item) => item.type === 'video')?.url || '');
   const [pricingMode, setPricingMode] = useState(
@@ -1529,6 +1994,8 @@ function AdminProductForm({ product, categorySchemas, onUploadImage, onCancel, o
   const previewDiscount = originalPrice > currentPrice && currentPrice > 0
     ? Math.round((1 - currentPrice / originalPrice) * 100)
     : 0;
+  const landedCost = Number(sourcing.originalCost || 0) + Number(sourcing.shippingCost || 0) + Number(sourcing.marketingCost || 0);
+  const sourcingMargin = currentPrice > 0 ? Math.round(((currentPrice - landedCost) / currentPrice) * 10000) / 100 : 0;
   const activeCategorySchema = categorySchemas.find((schema) => schema.category.toLowerCase() === fields.category.trim().toLowerCase());
 
   const updateField = (key, value) => setFields((current) => ({ ...current, [key]: value }));
@@ -1662,6 +2129,13 @@ function AdminProductForm({ product, categorySchemas, onUploadImage, onCancel, o
       images: images.map((item) => item.url),
       media: submittedMedia,
       videoUrl: submittedVideoUrl,
+      sourcing: {
+        supplierLocation: sourcing.supplierLocation.trim(),
+        supplierContact: sourcing.supplierContact.trim(),
+        originalCost: Number(sourcing.originalCost || 0),
+        shippingCost: Number(sourcing.shippingCost || 0),
+        marketingCost: Number(sourcing.marketingCost || 0),
+      },
     };
     if (pricingMode === 'percent') {
       const percent = Number(fields.discountPercent);
@@ -1702,6 +2176,18 @@ function AdminProductForm({ product, categorySchemas, onUploadImage, onCancel, o
       : <input type={field.type === 'number' ? 'number' : 'text'} value={attributes[field.key] ?? ''} required={field.required} onChange={(event) => setAttributes((current) => ({ ...current, [field.key]: event.target.value }))} />}</label>)}
     <label>Price (BDT)<input type="number" min="1" step="1" value={fields.price} onChange={(event) => updateField('price', event.target.value)} required /></label>
     <label>Stock<input type="number" min="0" step="1" value={fields.stock} onChange={(event) => updateField('stock', event.target.value)} required /></label>
+    <fieldset className="admin-media-fieldset sourcing-fieldset">
+      <legend>Private sourcing · Admin only</legend>
+      <div className="admin-pricing-inputs">
+        <label>Supplier location<input value={sourcing.supplierLocation} onChange={(event) => setSourcing((current) => ({ ...current, supplierLocation: event.target.value }))} maxLength={200} placeholder="City, district or country" /></label>
+        <label>Supplier contact<input value={sourcing.supplierContact} onChange={(event) => setSourcing((current) => ({ ...current, supplierContact: event.target.value }))} maxLength={100} placeholder="Phone, email or representative" /></label>
+        <label>Original cost (BDT)<input type="number" min="0" step="1" value={sourcing.originalCost} onChange={(event) => setSourcing((current) => ({ ...current, originalCost: event.target.value }))} /></label>
+        <label>Shipping cost (BDT)<input type="number" min="0" step="1" value={sourcing.shippingCost} onChange={(event) => setSourcing((current) => ({ ...current, shippingCost: event.target.value }))} /></label>
+        <label>Marketing cost (BDT)<input type="number" min="0" step="1" value={sourcing.marketingCost} onChange={(event) => setSourcing((current) => ({ ...current, marketingCost: event.target.value }))} /></label>
+      </div>
+      <div className="sourcing-preview"><span>Landed cost <b>{formatPrice(landedCost)}</b></span><span>Estimated margin <b>{sourcingMargin}%</b></span></div>
+      <small className="admin-field-note">Landed cost and margin are recalculated by the server and are never included in public product responses.</small>
+    </fieldset>
     <label className="product-description-field">Description<textarea value={fields.description} onChange={(event) => updateField('description', event.target.value)} maxLength={5000} /></label>
     <fieldset className="admin-media-fieldset">
       <legend>Product gallery</legend>
@@ -1758,11 +2244,9 @@ function AdminProductForm({ product, categorySchemas, onUploadImage, onCancel, o
 }
 
 function CarouselManagerPage({
-  token, slides: storefrontSlides, onSaved, onCategoriesSaved, onNotify, onUploadImage,
-  onBackToStore, onBackToAdmin, categories,
+  token, slides: storefrontSlides, onSaved, onNotify, onUploadImage, categories,
 }) {
   const [slides, setSlides] = useState(storefrontSlides);
-  const [managerTab, setManagerTab] = useState('banners');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploadingId, setUploadingId] = useState('');
@@ -1861,25 +2345,12 @@ function CarouselManagerPage({
   return <section className="carousel-manager-page" aria-labelledby="carousel-manager-title">
     <div className="carousel-manager-top">
       <div>
-        <div className="eyebrow"><span /> STORE FRONT · CONTENT</div>
-        <h1 id="carousel-manager-title">Carousel <em>manager.</em></h1>
-        <p>বাংলা প্রচার বার্তা, ব্যানার এবং হোমপেজের স্লাইড এক জায়গা থেকে সাজান।</p>
-      </div>
-      <div className="carousel-manager-nav">
-        <button className="button button-outline" type="button" onClick={onBackToStore}><ArrowRight className="back-arrow" size={15} /> Back to Storefront</button>
-        <button className="button button-dark" type="button" onClick={onBackToAdmin}><LayoutDashboard size={15} /> Back to Admin</button>
+        <div className="eyebrow"><span /> STORE CONTENT</div>
+        <h2 id="carousel-manager-title">Homepage carousel</h2>
+        <p>Manage promotional slides and the actions shown to shoppers.</p>
       </div>
     </div>
-    <div className="home-manager-tabs" role="tablist" aria-label="Homepage content">
-      <button type="button" role="tab" aria-selected={managerTab === 'banners'} className={managerTab === 'banners' ? 'active' : ''} onClick={() => setManagerTab('banners')}>Promotional banners</button>
-      <button type="button" role="tab" aria-selected={managerTab === 'categories'} className={managerTab === 'categories' ? 'active' : ''} onClick={() => setManagerTab('categories')}>Category carousel</button>
-    </div>
-    {managerTab === 'categories' ? <HomeCategoryManager
-      token={token}
-      onNotify={onNotify}
-      onUploadImage={onUploadImage}
-      onSaved={onCategoriesSaved}
-    /> : loading ? <div className="carousel-manager-loading"><span className="loading-dot" /> Loading saved slides…</div> : <form className="carousel-manager-form" onSubmit={saveSlides}>
+    {loading ? <div className="carousel-manager-loading"><span className="loading-dot" /> Loading saved slides…</div> : <form className="carousel-manager-form" onSubmit={saveSlides}>
       <div className="carousel-manager-summary">
         <div><b>{slides.length} / {MAX_PROMO_SLIDES}</b><span>slides · <b>{slides.filter((slide) => slide.active).length}</b> active on storefront</span></div>
         <button className="button button-outline" type="button" onClick={addSlide} disabled={slides.length >= MAX_PROMO_SLIDES}><Plus size={15} /> Add slide</button>
@@ -2070,7 +2541,7 @@ function HomeCategoryManager({ token, onNotify, onUploadImage, onSaved }) {
 }
 
 function Metric({ label, value, change, icon: Icon }) {
-  return <div className="metric-card"><div className="metric-head"><span>{label}</span><i><Icon size={16} /></i></div><strong>{value}</strong><div className="metric-foot"><span><ArrowUpRight size={13} /> {change}</span> vs last month</div></div>;
+  return <div className="metric-card"><div className="metric-head"><span>{label}</span><i><Icon size={16} /></i></div><strong>{value}</strong><div className="metric-foot"><span><Icon size={13} /> {change}</span></div></div>;
 }
 
 function ProductGrowth({ product, onClose }) {

@@ -55,6 +55,7 @@ router.post('/', requireAuth, validateBody(orderBody), async (req, res, next) =>
             name: reserved.name,
             quantity,
             unitPrice: activePrice(reserved),
+            attributes: reserved.attributes || {},
           });
         }
         const total = orderItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);

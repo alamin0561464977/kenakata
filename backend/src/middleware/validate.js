@@ -125,6 +125,13 @@ const productFields = z.object({
   description: z.string().trim().max(5000).optional(),
   category: z.string().trim().min(1).max(80),
   attributes: z.record(z.string(), z.union([z.string().max(300), z.number(), z.boolean()])).optional(),
+  sourcing: z.object({
+    supplierLocation: z.string().trim().max(200).optional(),
+    supplierContact: z.string().trim().max(100).optional(),
+    originalCost: z.number().int().nonnegative().optional(),
+    shippingCost: z.number().int().nonnegative().optional(),
+    marketingCost: z.number().int().nonnegative().optional(),
+  }).strict().optional(),
   price: z.number().int().positive(),
   originalPrice: z.number().int().nonnegative().nullable().optional(),
   compareAtPrice: z.number().int().nonnegative().nullable().optional(),
@@ -149,6 +156,10 @@ export const createProductBody = productFields.superRefine((value, context) => {
 
 export const updateProductBody = productFields.partial()
   .refine((value) => Object.keys(value).length > 0, 'At least one product field is required.');
+
+export const favoriteProductsBody = z.object({
+  favoriteProducts: z.array(z.string().regex(/^[a-f\d]{24}$/i)).max(500),
+}).strict();
 
 const categoryField = z.object({
   key: z.string().trim().toLowerCase().regex(/^[a-z][a-z0-9_]*$/).max(60),

@@ -36,6 +36,10 @@ test('product schema accepts Cloudinary image galleries, HTTPS video, and discou
   }
 });
 
+test('sourcing metadata is excluded from default product query projections', () => {
+  assert.equal(Product.schema.path('sourcing').options.select, false);
+});
+
 test('product schema rejects non-HTTPS video URLs and unconfigured image hosts', async () => {
   const previousCloudName = process.env.CLOUDINARY_CLOUD_NAME;
   process.env.CLOUDINARY_CLOUD_NAME = 'demo';

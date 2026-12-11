@@ -109,3 +109,30 @@ test('changing only discount percent derives a new original price', () => {
   assert.equal(product.compareAtPrice, 1125);
   assert.equal(product.discountPercent, 20);
 });
+
+test('sourcing normalization derives landed cost and margin and recalculates both on price updates', () => {
+  const created = normalizeProductForWrite({
+    price: 1000,
+    sourcing: {
+      supplierLocation: 'Dhaka',
+      supplierContact: '+8801700000000',
+      originalCost: 500,
+      shippingCost: 100,
+      marketingCost: 50,
+    },
+  }, {}, true);
+
+  assert.deepEqual(created.sourcing, {
+    supplierLocation: 'Dhaka',
+    supplierContact: '+8801700000000',
+    originalCost: 500,
+    shippingCost: 100,
+    marketingCost: 50,
+    landedCost: 650,
+    margin: 35,
+  });
+
+  const updated = normalizeProductForWrite({ price: 800 }, { price: 1000, sourcing: created.sourcing });
+  assert.equal(updated.sourcing.landedCost, 650);
+  assert.equal(updated.sourcing.margin, 18.75);
+});

@@ -20,6 +20,7 @@ test('user schema supplies required identity, verification, role, profile, walle
   ]);
   assert.deepEqual(user.preferences.searchHistory, []);
   assert.deepEqual(user.preferences.likedCategories, []);
+  assert.deepEqual(user.favoriteProducts, []);
   assert.equal(User.schema.options.timestamps, true);
   assert.equal(user.lastLoginAt, null);
   assert.equal(user.validateSync(), undefined);

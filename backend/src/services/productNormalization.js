@@ -132,6 +132,23 @@ export function normalizeProductForWrite(input, existing = {}, isCreate = false)
   fields.forEach((key) => {
     if (has(input, key)) updates[key] = input[key];
   });
+  if (has(input, 'sourcing') || (has(input, 'price') && existing.sourcing)) {
+    const sourcing = { ...(existing.sourcing || {}), ...(input.sourcing || {}) };
+    const originalCost = Number(sourcing.originalCost || 0);
+    const shippingCost = Number(sourcing.shippingCost || 0);
+    const marketingCost = Number(sourcing.marketingCost || 0);
+    const landedCost = originalCost + shippingCost + marketingCost;
+    const price = Number(has(input, 'price') ? input.price : existing.price);
+    updates.sourcing = {
+      supplierLocation: sourcing.supplierLocation || '',
+      supplierContact: sourcing.supplierContact || '',
+      originalCost,
+      shippingCost,
+      marketingCost,
+      landedCost,
+      margin: price > 0 ? Math.round(((price - landedCost) / price) * 10000) / 100 : 0,
+    };
+  }
   Object.assign(updates, normalizeMedia(input, existing, isCreate));
   Object.assign(updates, normalizePricing(input, existing, isCreate));
   return updates;
