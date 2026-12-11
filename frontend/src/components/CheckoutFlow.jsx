@@ -21,7 +21,7 @@ function CheckoutTotals({ subtotal, deliveryCharge, total }) {
   </dl>;
 }
 
-export function CheckoutFlow({ cart, subtotal, settings, settingsLoading, settingsError, token, user, onClose, onSignIn, onComplete, onError }) {
+export function CheckoutFlow({ cart, subtotal, settings, settingsLoading, settingsError, token, user, onClose, onSignIn, onComplete, onError, onRefreshCart }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [step, setStep] = useState(1);
@@ -95,6 +95,13 @@ export function CheckoutFlow({ cart, subtotal, settings, settingsLoading, settin
       }
       onComplete(result.order);
     } catch (requestError) {
+      if (requestError.response?.status === 409) {
+        try {
+          await onRefreshCart();
+        } catch (refreshError) {
+          onError(refreshError.message);
+        }
+      }
       const message = requestError.response?.status === 409
         ? 'পণ্যের দাম বা ডেলিভারি চার্জ পরিবর্তিত হয়েছে। কার্টের মোট দেখে আবার চেষ্টা করুন।'
         : requestError.response?.status === 503

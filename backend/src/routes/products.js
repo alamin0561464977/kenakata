@@ -38,6 +38,15 @@ router.post('/:slug/review-media', requireAuth, reviewUpload.array('images', 4),
 
 router.get('/', async (req, res, next) => {
   try {
+    if (typeof req.query.ids === 'string') {
+      const ids = [...new Set(req.query.ids.split(',').map((id) => id.trim().toLowerCase()).filter(Boolean))];
+      if (!ids.length || ids.length > 30 || ids.some((id) => !/^[a-f\d]{24}$/.test(id))) {
+        return res.status(400).json({ error: 'Provide up to 30 valid product IDs.' });
+      }
+      const items = await Product.find({ _id: { $in: ids }, visible: true }).lean();
+      return res.json({ items, page: 1, limit: ids.length, total: items.length, pages: 1 });
+    }
+
     const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
     const limit = Math.min(50, Math.max(1, Number.parseInt(req.query.limit, 10) || 24));
     const filter = { visible: true };

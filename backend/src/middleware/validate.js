@@ -8,6 +8,14 @@ const bangladeshPhone = z.string().trim().min(7).max(20).refine((value) => {
     || /^\+8801[3-9]\d{8}$/.test(compact);
 }, 'বাংলাদেশের বৈধ মোবাইল নম্বর দিন (01XXXXXXXXX)।');
 
+const httpsUrl = z.string().trim().url().max(2048).refine((value) => {
+  try {
+    return new URL(value).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}, 'Use an HTTPS URL.');
+
 export const registerBody = z.object({
   name: z.string().trim().min(1).max(100),
   username: z.string().trim().min(3).max(30).optional(),
@@ -102,6 +110,23 @@ export const checkoutSettingsBody = z.object({
   message: 'কমপক্ষে একটি পেমেন্ট পদ্ধতি চালু রাখতে হবে।',
 });
 
+export const specialCarouselSettingsBody = z.object({
+  enabled: z.boolean(),
+  title: z.string().trim().min(1).max(60),
+  itemCount: z.number().int().min(2).max(25),
+  slideDelay: z.number().int().min(1000).max(15000),
+  animationSpeed: z.number().int().min(150).max(2000),
+}).strict();
+
+export const specialCarouselItemAddBody = z.object({
+  productId: objectId,
+}).strict();
+
+export const specialCarouselItemUpdateBody = z.object({
+  discountPercent: z.number().int().min(0).max(99).optional(),
+  image: z.union([httpsUrl, z.literal('')]).optional(),
+}).strict().refine((value) => Object.keys(value).length > 0, 'At least one carousel item field is required.');
+
 export const reviewBody = z.object({
   rating: z.number().int().min(1).max(5),
   comment: z.string().trim().min(1).max(1000),
@@ -116,14 +141,6 @@ const flashSale = z.object({
   startsAt: z.coerce.date().optional(),
   endsAt: z.coerce.date().optional(),
 }).strict().refine((sale) => !sale.active || (sale.price && sale.startsAt && sale.endsAt && sale.endsAt > sale.startsAt), 'Active flash sales need a valid price and time window.');
-
-const httpsUrl = z.string().trim().url().max(2048).refine((value) => {
-  try {
-    return new URL(value).protocol === 'https:';
-  } catch {
-    return false;
-  }
-}, 'Use an HTTPS URL.');
 
 const mediaItem = z.object({
   type: z.enum(['image', 'video']),

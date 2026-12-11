@@ -12,6 +12,8 @@ import {
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import BrandLogo from './components/BrandLogo';
 import { CheckoutFlow, OrderSuccessPage } from './components/CheckoutFlow';
+import SpecialForYouCarousel from './components/SpecialForYouCarousel';
+import SpecialCarouselManager from './components/SpecialCarouselManager';
 import { formatPrice, salesData } from './data';
 import {
   addToCart as addToCartAction,
@@ -47,13 +49,14 @@ import {
 
 const BATCH_SIZE = PRODUCT_BATCH_SIZE;
 const MAX_PROMO_SLIDES = 3;
-const ADMIN_SECTIONS = ['Overview', 'Users', 'Orders', 'Products', 'Carousel Manager', 'Categories', 'Checkout Settings'];
+const ADMIN_SECTIONS = ['Overview', 'Users', 'Orders', 'Products', 'Carousel Manager', 'Special Carousel', 'Categories', 'Checkout Settings'];
 const ADMIN_SECTION_PATHS = {
   Overview: '',
   Users: 'users',
   Orders: 'orders',
   Products: 'products',
   'Carousel Manager': 'carousel',
+  'Special Carousel': 'special-carousel',
   Categories: 'categories',
   'Checkout Settings': 'checkout',
 };
@@ -99,7 +102,23 @@ function App() {
   const location = useLocation();
   const { loading: authLoading } = useAuth();
   const { theme, cart, wishlist, comparison, token, user } = useSelector((state) => state.commerce);
-  const activeCart = authLoading ? [] : cart;
+  const cartProductIds = useMemo(() => [...new Set(cart.map((item) => String(item.id)))].sort().join(','), [cart]);
+  const cartProductsQuery = useQuery({
+    queryKey: ['cart-products', cartProductIds],
+    queryFn: async () => {
+      const { items } = await apiRequest(`/products?ids=${encodeURIComponent(cartProductIds)}`);
+      return items.map(productFromApi);
+    },
+    enabled: Boolean(cartProductIds) && !authLoading,
+    refetchInterval: cartProductIds ? 30000 : false,
+  });
+  const freshCartProducts = useMemo(() => new Map(
+    (cartProductsQuery.data || []).map((product) => [String(product.id), product]),
+  ), [cartProductsQuery.data]);
+  const activeCart = authLoading ? [] : cart.map((item) => {
+    const currentProduct = freshCartProducts.get(String(item.id));
+    return currentProduct ? { ...item, ...currentProduct, quantity: item.quantity } : item;
+  });
   const isAdmin = user?.role === 'admin';
   const backendTokenRef = useRef(token);
   backendTokenRef.current = token;
@@ -166,6 +185,7 @@ function App() {
       const status = error.response?.status;
       return failureCount < 2 && (!status || status === 429 || status >= 500);
     },
+    refetchInterval: 30000,
   });
   const checkoutSettingsQuery = useQuery({
     queryKey: ['checkout-settings'],
@@ -173,6 +193,22 @@ function App() {
     retry: 2,
   });
   const checkoutSettings = checkoutSettingsQuery.data;
+  const specialCarouselQuery = useQuery({
+    queryKey: ['special-carousel'],
+    queryFn: async () => apiRequest('/storefront/special-carousel'),
+    retry: 2,
+  });
+  const specialCarouselSettings = specialCarouselQuery.data?.settings || {
+    enabled: true,
+    title: 'Special for You',
+    itemCount: 10,
+    slideDelay: 2000,
+    animationSpeed: 450,
+  };
+  const specialCarouselItems = useMemo(() => (specialCarouselQuery.data?.items || []).map((item) => {
+    const product = productFromApi(item.product);
+    return { ...product, image: item.image || product.image };
+  }), [specialCarouselQuery.data]);
   const catalogLoading = catalogQuery.isLoading;
   const catalogError = catalogQuery.error?.message || '';
 
@@ -413,7 +449,7 @@ function App() {
           navigate('/', { replace: true });
           return;
         }
-        const adminRoute = pathname.match(/^\/admin(?:\/(users|orders|products|carousel|categories|checkout)(?:\/([^/]+))?)?$/);
+        const adminRoute = pathname.match(/^\/admin(?:\/(users|orders|products|carousel|special-carousel|categories|checkout)(?:\/([^/]+))?)?$/);
         if (!adminRoute) {
           navigate('/admin', { replace: true });
           return;
@@ -423,6 +459,7 @@ function App() {
           orders: 'Orders',
           products: 'Products',
           carousel: 'Carousel Manager',
+          'special-carousel': 'Special Carousel',
           categories: 'Categories',
           checkout: 'Checkout Settings',
         };
@@ -529,6 +566,9 @@ function App() {
     orderedIds: orderedProductIds,
     searchTerms: productBehaviorOwner === behaviorOwnerKey ? productBehavior.searchTerms : [],
   }), [behaviorOwnerKey, catalog, orderedProductIds, productBehavior, productBehaviorOwner, wishlist]);
+  const specialProducts = specialCarouselItems.length
+    ? specialCarouselItems
+    : featuredProducts.slice(0, specialCarouselSettings.itemCount);
 
   const notify = (message) => setToast(message);
   const persistProductBehavior = (next) => {
@@ -641,6 +681,9 @@ function App() {
   };
   const openCarouselManager = () => {
     navigateAdminSection('Carousel Manager');
+  };
+  const openSpecialCarouselManager = () => {
+    navigateAdminSection('Special Carousel');
   };
   const leaveAdminRoute = () => {
     const pathname = location.pathname.replace(/\/+$/, '') || '/';
@@ -861,6 +904,7 @@ function App() {
               <HomeCategoryCarousel
                 categories={homeCategories}
                 products={catalog}
+                category={category}
                 loading={homeCategoriesLoading}
                 error={homeCategoriesError || categoryError}
                 onSelectCategory={selectCategory}
@@ -873,8 +917,17 @@ function App() {
                 canEdit={isAdmin}
                 onEdit={openCarouselManager}
               />
-              <HomeFeatured products={featuredProducts} loading={catalogLoading} wishlist={wishlist} comparison={comparison} isCartReady={!authLoading}
-                onLove={toggleWishlist} onCompare={toggleCompare} onAdd={addProduct} onOpen={openProduct} />
+              {specialCarouselSettings.enabled && <SpecialForYouCarousel
+                products={specialProducts}
+                title={specialCarouselSettings.title}
+                itemCount={specialCarouselSettings.itemCount}
+                slideDelay={specialCarouselSettings.slideDelay}
+                animationSpeed={specialCarouselSettings.animationSpeed}
+                loading={catalogLoading || specialCarouselQuery.isLoading}
+                canEdit={isAdmin}
+                onEdit={openSpecialCarouselManager}
+                onOpen={openProduct}
+              />}
               <ProductSection
                 products={filteredProducts}
                 category={category}
@@ -940,6 +993,11 @@ function App() {
           onProductSaved={syncSavedProduct}
           onUploadImage={(file) => uploadAdminImage(file, token)}
           onCheckoutSettingsSaved={() => queryClient.invalidateQueries({ queryKey: ['checkout-settings'] })}
+          onSpecialCarouselSaved={() => {
+            queryClient.invalidateQueries({ queryKey: ['special-carousel'] });
+            queryClient.invalidateQueries({ queryKey: ['products'] });
+            queryClient.invalidateQueries({ queryKey: ['cart-products'] });
+          }}
         />}
         </>}
         </main>
@@ -976,6 +1034,7 @@ function App() {
           navigate(`/order-success?code=${encodeURIComponent(order.code)}`);
         }}
         onError={notify}
+        onRefreshCart={() => queryClient.invalidateQueries({ queryKey: ['cart-products'] })}
       />}</AnimatePresence>
       <AnimatePresence>{toast && <motion.div className="toast" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 15 }}><Check size={16} />{toast}</motion.div>}</AnimatePresence>
     </div>
@@ -1199,53 +1258,38 @@ function ProductSection({
   </section>;
 }
 
-function HomeFeatured({ products: featured, loading, wishlist, comparison, isCartReady, onLove, onCompare, onAdd, onOpen }) {
-  return <section className="home-featured" aria-label="Featured products">
-    <div className="home-featured-panel">
-      <div className="section-heading"><div><h2>The Good Stuff</h2></div></div>
-      {featured.length ? <div className="home-featured-grid" aria-label="Recommended products" role="list">
-        {featured.map((product, index) => <ProductCard
-          key={product.id}
-          product={product}
-          index={index}
-          isLoved={wishlist.includes(product.id)}
-          isCompared={comparison.includes(product.id)}
-          isCartReady={isCartReady}
-          onLove={() => onLove(product.id)}
-          onCompare={() => onCompare(product.id)}
-          onAdd={() => onAdd(product)}
-          onOpen={() => onOpen(product)}
-        />)}
-      </div> : loading
-        ? <div className="home-featured-loading" role="status"><BrandLoadingIndicator label="পছন্দের পণ্য খোঁজা হচ্ছে…" /></div>
-        : <p className="home-section-empty">এই মুহূর্তে দেখানোর মতো পণ্য নেই।</p>}
-    </div>
-  </section>;
-}
-
-function HomeCategoryCarousel({ categories, products, loading, error, onSelectCategory }) {
+function HomeCategoryCarousel({ categories, products, category, loading, error, onSelectCategory }) {
   const visibleCategories = categories.filter((item) => item.visible);
   const imageForCategory = (item) => item.image
     || products.find((product) => displayCategoryName(product.category) === item.category)?.image
     || CORE_CATEGORY_IMAGES[item.category]
     || CORE_CATEGORY_IMAGES.Electronics;
-  return <section className="home-categories" aria-label="Browse product categories">
+  return <nav className="secondary-category-bar" aria-label="Shop by category">
       {loading && !visibleCategories.length && <div className="category-loading" role="status" aria-live="polite"><BrandLoadingIndicator label="Loading categories…" /></div>}
       {error && !visibleCategories.length && <p className="category-load-error" role="alert">Categories could not be refreshed. {error}</p>}
-      {!!visibleCategories.length && <div className="home-category-track" aria-label="All categories">
+      {!!visibleCategories.length && <div className="secondary-category-track">
+        <button
+          className={`secondary-category-item ${category === 'All Products' ? 'active' : ''}`}
+          type="button"
+          onClick={() => onSelectCategory('All Products')}
+          aria-current={category === 'All Products' ? 'true' : undefined}
+        >
+          <span className="secondary-category-icon"><ShoppingBag size={15} /></span>
+          <span>All</span>
+        </button>
         {visibleCategories.map((item) => <button
-          className="home-category-card"
+          className={`secondary-category-item ${category === item.category ? 'active' : ''}`}
           key={item.category}
           type="button"
           onClick={() => onSelectCategory(item.category)}
           aria-label={`Shop ${item.title}`}
+          aria-current={category === item.category ? 'true' : undefined}
         >
           <img src={imageForCategory(item)} alt="" loading="lazy" />
-          <span className="home-category-shade" />
-          <span className="home-category-title">{item.title}</span>
+          <span>{item.title}</span>
         </button>)}
       </div>}
-  </section>;
+  </nav>;
 }
 
 function BrandLoadingIndicator({ label }) {
@@ -1421,7 +1465,7 @@ function WalletView({ token, onNotify, onSignIn }) {
 
 function AdminView({
   products: catalog, token, section, detailId, slides, categories,
-  onNavigateSection, onCarouselSaved, onCategoriesSaved, onNotify, onCheckoutSettingsSaved,
+  onNavigateSection, onCarouselSaved, onCategoriesSaved, onNotify, onCheckoutSettingsSaved, onSpecialCarouselSaved,
   onProductSaved, onUploadImage,
 }) {
   const [analytics, setAnalytics] = useState(null);
@@ -1434,6 +1478,7 @@ function AdminView({
   const [analyticsProduct, setAnalyticsProduct] = useState(null);
   const [addProductOpen, setAddProductOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
+  const [specialCarouselProductIds, setSpecialCarouselProductIds] = useState([]);
   const request = (path, options = {}) => apiRequest(path, { ...options, token });
 
   const loadAdminData = async () => {
@@ -1498,6 +1543,19 @@ function AdminView({
       onNotify(error.message);
     }
   };
+  const addProductToSpecialCarousel = async (product) => {
+    try {
+      const { alreadyAdded } = await request('/admin/special-carousel/items', {
+        method: 'POST',
+        body: JSON.stringify({ productId: product.id }),
+      });
+      setSpecialCarouselProductIds((current) => current.includes(product.id) ? current : [...current, product.id]);
+      onSpecialCarouselSaved();
+      onNotify(alreadyAdded ? `${product.name} is already in Special for You.` : `${product.name} added to Special for You.`);
+    } catch (error) {
+      onNotify(error.message);
+    }
+  };
   const saveCategorySchema = async (schema) => {
     const { schema: saved } = await request('/admin/category-schemas', {
       method: 'PUT',
@@ -1545,6 +1603,16 @@ function AdminView({
   useEffect(() => {
     if (!token) setAdminProducts(catalog);
   }, [token, catalog]);
+  useEffect(() => {
+    if (!token || section !== 'Products') return undefined;
+    let active = true;
+    apiRequest('/admin/special-carousel', { token })
+      .then(({ items }) => {
+        if (active) setSpecialCarouselProductIds(items.map((item) => String(item.product._id || item.product.id)));
+      })
+      .catch((error) => { if (active) onNotify(error.message); });
+    return () => { active = false; };
+  }, [token, section]);
   useEffect(() => {
     if (!token) return undefined;
     if (!analytics) loadAdminData().catch((error) => onNotify(error.message));
@@ -1676,6 +1744,12 @@ function AdminView({
           <span>{product.sold}<small>total sold</small></span>
           <div className="inventory-actions">
             <button className="sale-toggle" type="button" onClick={() => { setAddProductOpen(false); setEditingProduct(product); }}>Edit details</button>
+            <button
+              className="sale-toggle"
+              type="button"
+              disabled={product.visible === false || product.stock < 1 || specialCarouselProductIds.includes(product.id)}
+              onClick={() => addProductToSpecialCarousel(product)}
+            >{specialCarouselProductIds.includes(product.id) ? 'In Special for You' : <><Sparkles size={12} /> Add to Carousel</>}</button>
             <button className={product.visible === false ? 'visibility-toggle off' : 'visibility-toggle'} type="button" onClick={() => patchProduct(product, { visible: product.visible === false })}><i />{product.visible === false ? 'Hidden' : 'Visible'}</button>
             <button className="sale-toggle" type="button" onClick={() => { const startsAt = new Date(); const endsAt = new Date(Date.now() + 60 * 60 * 1000); const active = !product.flashSale?.active; const price = Math.max(1, Math.floor(product.price * 0.9)); patchProduct(product, { flashSale: { active, price, startsAt, endsAt } }); }}>{product.flashSale?.active ? 'Pause sale' : 'Flash sale'}</button>
             <button className="sale-toggle" type="button" onClick={() => deleteProduct(product)}>Delete</button>
@@ -1697,6 +1771,18 @@ function AdminView({
       onSaved={onCarouselSaved}
       onNotify={onNotify}
       onUploadImage={onUploadImage}
+    />}
+    {section === 'Special Carousel' && <SpecialCarouselManager
+      token={token}
+      onNotify={onNotify}
+      onUploadImage={onUploadImage}
+      onSaved={(product) => {
+        if (product) {
+          const updated = productFromApi(product);
+          setAdminProducts((current) => current.map((item) => item.id === updated.id ? { ...item, ...updated } : item));
+        }
+        onSpecialCarouselSaved();
+      }}
     />}
     {section === 'Checkout Settings' && <AdminCheckoutSettings token={token} onNotify={onNotify} onSaved={onCheckoutSettingsSaved} />}
   </section>;

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   carouselConfigBody, categorySchemaBody, homeCategoryConfigBody, contactChangeBody, contactVerifyBody,
   checkoutSettingsBody, createProductBody, favoriteProductsBody, firebaseAuthBody, orderBody, passwordResetCompleteBody, profileBody, registerBody,
+  specialCarouselItemAddBody, specialCarouselItemUpdateBody, specialCarouselSettingsBody,
   signupOtpCompleteBody, signupOtpRequestBody, signupOtpVerifyBody,
   reviewBody, updateProductBody,
 } from '../src/middleware/validate.js';
@@ -99,6 +100,22 @@ test('checkout settings require valid charges and at least one payment method', 
   assert.equal(checkoutSettingsBody.safeParse({ ...defaults, deliveryCharge: -1 }).success, false);
   assert.equal(checkoutSettingsBody.safeParse({ ...defaults, codEnabled: false }).success, false);
   assert.equal(checkoutSettingsBody.safeParse({ ...defaults, codEnabled: false, bkashEnabled: true }).success, true);
+});
+
+test('special carousel settings and product updates are bounded and strictly typed', () => {
+  const settings = {
+    enabled: true,
+    title: 'Special for You',
+    itemCount: 25,
+    slideDelay: 2000,
+    animationSpeed: 450,
+  };
+  assert.equal(specialCarouselSettingsBody.safeParse(settings).success, true);
+  assert.equal(specialCarouselSettingsBody.safeParse({ ...settings, itemCount: 26 }).success, false);
+  assert.equal(specialCarouselSettingsBody.safeParse({ ...settings, slideDelay: 500 }).success, false);
+  assert.equal(specialCarouselItemAddBody.safeParse({ productId: '0123456789abcdef01234567' }).success, true);
+  assert.equal(specialCarouselItemUpdateBody.safeParse({ discountPercent: 25 }).success, true);
+  assert.equal(specialCarouselItemUpdateBody.safeParse({ image: 'http://example.com/image.jpg' }).success, false);
 });
 
 test('product creation requires an image and valid active flash-sale window', () => {

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import CarouselConfig from '../models/CarouselConfig.js';
+import SpecialCarouselConfig from '../models/SpecialCarouselConfig.js';
 import CategorySchema from '../models/CategorySchema.js';
 import HomeCategoryConfig from '../models/HomeCategoryConfig.js';
 import Product from '../models/Product.js';
@@ -10,6 +11,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { DEFAULT_CAROUSEL_SLIDES, normalizeCarouselSlides } from '../services/carouselConfig.js';
 import { isBkashConfigured } from '../services/bkash.js';
 import { DEFAULT_CHECKOUT_SETTINGS, publicCheckoutSettings } from '../services/checkoutSettings.js';
+import { DEFAULT_SPECIAL_CAROUSEL_SETTINGS, normalizeSpecialCarouselSettings } from '../services/specialCarousel.js';
 import { canonicalCategoryName, categoryQueryValues } from '../services/categoryNames.js';
 import { mergeHomeCategories } from '../services/homeCategories.js';
 
@@ -35,6 +37,31 @@ router.get('/carousel', async (_req, res, next) => {
       slides: activeSlides.length ? activeSlides : DEFAULT_CAROUSEL_SLIDES,
       configured: Boolean(config),
     });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get('/special-carousel', async (_req, res, next) => {
+  try {
+    const config = await SpecialCarouselConfig.findOne({ key: 'homepage' }).lean();
+    const settings = normalizeSpecialCarouselSettings(config || DEFAULT_SPECIAL_CAROUSEL_SETTINGS);
+    if (!settings.enabled || !config?.items?.length) {
+      return res.json({ settings, items: [] });
+    }
+
+    const selected = config.items.slice(0, settings.itemCount);
+    const products = await Product.find({
+      _id: { $in: selected.map((item) => item.product) },
+      visible: true,
+      stock: { $gt: 0 },
+    }).lean();
+    const productsById = new Map(products.map((product) => [String(product._id), product]));
+    const items = selected.flatMap((item) => {
+      const product = productsById.get(String(item.product));
+      return product ? [{ product, image: item.image || '' }] : [];
+    });
+    return res.json({ settings, items });
   } catch (error) {
     return next(error);
   }

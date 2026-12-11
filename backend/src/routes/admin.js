@@ -8,11 +8,18 @@ import User from '../models/User.js';
 import ProductReview from '../models/ProductReview.js';
 import ProductInterest from '../models/ProductInterest.js';
 import CarouselConfig from '../models/CarouselConfig.js';
+import SpecialCarouselConfig from '../models/SpecialCarouselConfig.js';
 import HomeCategoryConfig from '../models/HomeCategoryConfig.js';
 import CheckoutConfig from '../models/CheckoutConfig.js';
 import { requireAdmin, requireAuth } from '../middleware/auth.js';
 import { uploadProductImage } from '../services/cloudinary.js';
 import { normalizeProductForWrite } from '../services/productNormalization.js';
+import {
+  calculateSpecialCarouselPricing,
+  DEFAULT_SPECIAL_CAROUSEL_SETTINGS,
+  isSpecialCarouselFlashSaleActive,
+  normalizeSpecialCarouselSettings,
+} from '../services/specialCarousel.js';
 import { isBkashConfigured } from '../services/bkash.js';
 import { DEFAULT_CHECKOUT_SETTINGS, normalizeCheckoutSettings } from '../services/checkoutSettings.js';
 import { DEFAULT_CAROUSEL_SLIDES, normalizeCarouselSlides } from '../services/carouselConfig.js';
@@ -22,7 +29,11 @@ import {
   bangladeshDateKey, previousBangladeshMonthToDate, startOfBangladeshDay,
   startOfBangladeshMonth, startOfBangladeshWeek,
 } from '../services/bangladeshTime.js';
-import { validateBody, createProductBody, updateProductBody, categorySchemaBody, homeCategoryConfigBody, carouselConfigBody, reviewModerationBody, adminOrderBody, checkoutSettingsBody } from '../middleware/validate.js';
+import {
+  validateBody, createProductBody, updateProductBody, categorySchemaBody, homeCategoryConfigBody,
+  carouselConfigBody, reviewModerationBody, adminOrderBody, checkoutSettingsBody,
+  specialCarouselItemAddBody, specialCarouselItemUpdateBody, specialCarouselSettingsBody,
+} from '../middleware/validate.js';
 
 const router = Router();
 const upload = multer({
@@ -42,6 +53,37 @@ router.use(requireAuth, requireAdmin);
 
 function escapeRegex(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+async function getOrCreateSpecialCarousel(session) {
+  let config = await SpecialCarouselConfig.findOne({ key: 'homepage' }).session(session);
+  if (!config) {
+    config = new SpecialCarouselConfig({
+      key: 'homepage',
+      ...DEFAULT_SPECIAL_CAROUSEL_SETTINGS,
+      items: [],
+    });
+    await config.save({ session });
+  }
+  return config;
+}
+
+async function resolveSpecialCarouselItems(items) {
+  if (!items.length) return [];
+  const products = await Product.find({ _id: { $in: items.map((item) => item.product) } }).lean();
+  const productsById = new Map(products.map((product) => [String(product._id), product]));
+  return items.flatMap((item) => {
+    const product = productsById.get(String(item.product));
+    return product
+      ? [{ product: withoutPrivateProductFields(product), image: item.image || '' }]
+      : [];
+  });
+}
+
+function withoutPrivateProductFields(product) {
+  const result = product?.toObject ? product.toObject() : { ...product };
+  delete result.sourcing;
+  return result;
 }
 
 async function productAttributesError(category, attributes = {}) {
@@ -128,6 +170,153 @@ router.put('/checkout-settings', validateBody(checkoutSettingsBody), async (req,
       { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true },
     ).lean();
     return res.json({ settings: normalizeCheckoutSettings(config), bkashConfigured: isBkashConfigured() });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get('/special-carousel', async (_req, res, next) => {
+  try {
+    const config = await SpecialCarouselConfig.findOne({ key: 'homepage' }).lean();
+    return res.json({
+      settings: normalizeSpecialCarouselSettings(config || DEFAULT_SPECIAL_CAROUSEL_SETTINGS),
+      items: await resolveSpecialCarouselItems(config?.items || []),
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.put('/special-carousel', validateBody(specialCarouselSettingsBody), async (req, res, next) => {
+  try {
+    const config = await SpecialCarouselConfig.findOneAndUpdate(
+      { key: 'homepage' },
+      { $set: normalizeSpecialCarouselSettings(req.body), $setOnInsert: { key: 'homepage' } },
+      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true },
+    ).lean();
+    return res.json({ settings: normalizeSpecialCarouselSettings(config) });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/special-carousel/items', validateBody(specialCarouselItemAddBody), async (req, res, next) => {
+  const productId = req.body.productId;
+  try {
+    const product = await Product.findOne({ _id: productId, visible: true }).lean();
+    if (!product) return res.status(404).json({ error: 'Choose a visible product to add to the carousel.' });
+    const session = await mongoose.startSession();
+    let response;
+    try {
+      await session.withTransaction(async () => {
+        const config = await getOrCreateSpecialCarousel(session);
+        const existing = config.items.find((item) => String(item.product) === productId);
+        if (existing) {
+          response = {
+            item: { product: withoutPrivateProductFields(product), image: existing.image || '' },
+            alreadyAdded: true,
+          };
+          return;
+        }
+        if (config.items.length >= 25) {
+          const error = new Error('The Special for You carousel supports at most 25 products.');
+          error.status = 409;
+          throw error;
+        }
+        config.items.push({ product: product._id, image: '' });
+        config.itemCount = Math.max(config.itemCount, config.items.length);
+        await config.save({ session });
+        response = { item: { product: withoutPrivateProductFields(product), image: '' }, alreadyAdded: false };
+      });
+    } finally {
+      await session.endSession();
+    }
+    return res.status(response.alreadyAdded ? 200 : 201).json(response);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.put('/special-carousel/items/:productId', validateBody(specialCarouselItemUpdateBody), async (req, res, next) => {
+  if (!/^[a-f\d]{24}$/i.test(req.params.productId)) {
+    return res.status(400).json({ error: 'A valid product ID is required.' });
+  }
+  const session = await mongoose.startSession();
+  let response;
+  try {
+    await session.withTransaction(async () => {
+      const config = await SpecialCarouselConfig.findOne({ key: 'homepage' }).session(session);
+      const item = config?.items.find((entry) => String(entry.product) === req.params.productId);
+      if (!item) {
+        const error = new Error('That product is not in the Special for You carousel.');
+        error.status = 404;
+        throw error;
+      }
+
+      let product;
+      if (req.body.discountPercent !== undefined) {
+        product = await Product.findById(req.params.productId).select('+sourcing').session(session);
+        if (!product) {
+          const error = new Error('The carousel product could not be found.');
+          error.status = 404;
+          throw error;
+        }
+        if (isSpecialCarouselFlashSaleActive(product.flashSale)) {
+          const error = new Error('Pause this product’s timed flash sale before setting a persistent carousel discount.');
+          error.status = 409;
+          throw error;
+        }
+        let pricing;
+        try {
+          pricing = calculateSpecialCarouselPricing(product, req.body.discountPercent);
+        } catch (pricingError) {
+          pricingError.status = 400;
+          throw pricingError;
+        }
+        const updates = normalizeProductForWrite(pricing, product.toObject(), false);
+        product.set({ ...updates, discountPercent: pricing.discountPercent });
+        await product.save({ session });
+      } else {
+        product = await Product.findById(req.params.productId).session(session);
+      }
+      if (!product) {
+        const error = new Error('The carousel product could not be found.');
+        error.status = 404;
+        throw error;
+      }
+
+      if (req.body.image !== undefined) item.image = req.body.image;
+      await config.save({ session });
+      response = {
+        item: {
+          product: withoutPrivateProductFields(product.toObject()),
+          image: item.image || '',
+        },
+      };
+    });
+    return res.json(response);
+  } catch (error) {
+    return next(error);
+  } finally {
+    await session.endSession();
+  }
+});
+
+router.delete('/special-carousel/items/:productId', async (req, res, next) => {
+  if (!/^[a-f\d]{24}$/i.test(req.params.productId)) {
+    return res.status(400).json({ error: 'A valid product ID is required.' });
+  }
+  try {
+    const config = await SpecialCarouselConfig.findOneAndUpdate(
+      { key: 'homepage' },
+      { $pull: { items: { product: req.params.productId } } },
+      { new: true },
+    ).lean();
+    if (!config) return res.status(404).json({ error: 'Carousel configuration not found.' });
+    return res.json({
+      settings: normalizeSpecialCarouselSettings(config),
+      items: await resolveSpecialCarouselItems(config.items),
+    });
   } catch (error) {
     return next(error);
   }
