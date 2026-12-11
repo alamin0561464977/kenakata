@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   carouselConfigBody, categorySchemaBody, homeCategoryConfigBody, contactChangeBody, contactVerifyBody,
-  createProductBody, favoriteProductsBody, firebaseAuthBody, orderBody, passwordResetCompleteBody, profileBody, registerBody,
+  checkoutSettingsBody, createProductBody, favoriteProductsBody, firebaseAuthBody, orderBody, passwordResetCompleteBody, profileBody, registerBody,
   signupOtpCompleteBody, signupOtpRequestBody, signupOtpVerifyBody,
   reviewBody, updateProductBody,
 } from '../src/middleware/validate.js';
@@ -72,11 +72,33 @@ test('order validation requires bounded quantities and a complete address', () =
   const valid = {
     items: [{ productId: '0123456789abcdef01234567', quantity: 2 }],
     paymentMethod: 'cod',
-    shippingAddress: { recipient: 'Sadia', phone: '01700000000', address: 'Dhaka', district: 'Dhaka' },
+    shippingAddress: {
+      recipient: 'Sadia', phone: '01700000000', district: 'Dhaka', thana: 'Dhanmondi',
+      village: 'Road 12', road: 'House 15, Road 8',
+    },
   };
   assert.equal(orderBody.safeParse(valid).success, true);
   assert.equal(orderBody.safeParse({ ...valid, items: [{ ...valid.items[0], quantity: 51 }] }).success, false);
+  assert.equal(orderBody.safeParse({
+    ...valid, shippingAddress: { ...valid.shippingAddress, phone: '01200000000' },
+  }).success, false);
+  assert.equal(orderBody.safeParse({
+    ...valid, shippingAddress: { ...valid.shippingAddress, road: ' ' },
+  }).success, false);
   assert.equal(orderBody.safeParse({ ...valid, unexpected: true }).success, false);
+});
+
+test('checkout settings require valid charges and at least one payment method', () => {
+  const defaults = {
+    deliveryChargeEnabled: false,
+    deliveryCharge: 0,
+    codEnabled: true,
+    bkashEnabled: false,
+  };
+  assert.equal(checkoutSettingsBody.safeParse(defaults).success, true);
+  assert.equal(checkoutSettingsBody.safeParse({ ...defaults, deliveryCharge: -1 }).success, false);
+  assert.equal(checkoutSettingsBody.safeParse({ ...defaults, codEnabled: false }).success, false);
+  assert.equal(checkoutSettingsBody.safeParse({ ...defaults, codEnabled: false, bkashEnabled: true }).success, true);
 });
 
 test('product creation requires an image and valid active flash-sale window', () => {

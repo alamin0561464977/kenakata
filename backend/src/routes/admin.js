@@ -9,9 +9,12 @@ import ProductReview from '../models/ProductReview.js';
 import ProductInterest from '../models/ProductInterest.js';
 import CarouselConfig from '../models/CarouselConfig.js';
 import HomeCategoryConfig from '../models/HomeCategoryConfig.js';
+import CheckoutConfig from '../models/CheckoutConfig.js';
 import { requireAdmin, requireAuth } from '../middleware/auth.js';
 import { uploadProductImage } from '../services/cloudinary.js';
 import { normalizeProductForWrite } from '../services/productNormalization.js';
+import { isBkashConfigured } from '../services/bkash.js';
+import { DEFAULT_CHECKOUT_SETTINGS, normalizeCheckoutSettings } from '../services/checkoutSettings.js';
 import { DEFAULT_CAROUSEL_SLIDES, normalizeCarouselSlides } from '../services/carouselConfig.js';
 import { mergeHomeCategories, normalizeHomeCategories } from '../services/homeCategories.js';
 import { canonicalCategoryName } from '../services/categoryNames.js';
@@ -19,7 +22,7 @@ import {
   bangladeshDateKey, previousBangladeshMonthToDate, startOfBangladeshDay,
   startOfBangladeshMonth, startOfBangladeshWeek,
 } from '../services/bangladeshTime.js';
-import { validateBody, createProductBody, updateProductBody, categorySchemaBody, homeCategoryConfigBody, carouselConfigBody, reviewModerationBody, adminOrderBody } from '../middleware/validate.js';
+import { validateBody, createProductBody, updateProductBody, categorySchemaBody, homeCategoryConfigBody, carouselConfigBody, reviewModerationBody, adminOrderBody, checkoutSettingsBody } from '../middleware/validate.js';
 
 const router = Router();
 const upload = multer({
@@ -96,6 +99,35 @@ router.get('/analytics', async (_req, res, next) => {
       topProducts,
       interest,
     });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get('/checkout-settings', async (_req, res, next) => {
+  try {
+    const config = await CheckoutConfig.findOne({ key: 'checkout' }).lean();
+    return res.json({
+      settings: normalizeCheckoutSettings(config || DEFAULT_CHECKOUT_SETTINGS),
+      bkashConfigured: isBkashConfigured(),
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.put('/checkout-settings', validateBody(checkoutSettingsBody), async (req, res, next) => {
+  try {
+    if (req.body.bkashEnabled && !isBkashConfigured()) {
+      return res.status(409).json({ error: 'bKash চালু করতে সার্ভারে বৈধ মার্চেন্ট ক্রেডেনশিয়াল ও HTTPS callback URL কনফিগার করুন।' });
+    }
+    const settings = normalizeCheckoutSettings(req.body);
+    const config = await CheckoutConfig.findOneAndUpdate(
+      { key: 'checkout' },
+      { $set: settings, $setOnInsert: { key: 'checkout' } },
+      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true },
+    ).lean();
+    return res.json({ settings: normalizeCheckoutSettings(config), bkashConfigured: isBkashConfigured() });
   } catch (error) {
     return next(error);
   }

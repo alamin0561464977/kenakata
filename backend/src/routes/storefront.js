@@ -5,12 +5,26 @@ import HomeCategoryConfig from '../models/HomeCategoryConfig.js';
 import Product from '../models/Product.js';
 import ProductReview from '../models/ProductReview.js';
 import Order from '../models/Order.js';
+import CheckoutConfig from '../models/CheckoutConfig.js';
 import { requireAuth } from '../middleware/auth.js';
 import { DEFAULT_CAROUSEL_SLIDES, normalizeCarouselSlides } from '../services/carouselConfig.js';
+import { isBkashConfigured } from '../services/bkash.js';
+import { DEFAULT_CHECKOUT_SETTINGS, publicCheckoutSettings } from '../services/checkoutSettings.js';
 import { canonicalCategoryName, categoryQueryValues } from '../services/categoryNames.js';
 import { mergeHomeCategories } from '../services/homeCategories.js';
 
 const router = Router();
+
+router.get('/checkout-settings', async (_req, res, next) => {
+  try {
+    const config = await CheckoutConfig.findOne({ key: 'checkout' }).lean();
+    return res.json({
+      settings: publicCheckoutSettings(config || DEFAULT_CHECKOUT_SETTINGS, isBkashConfigured()),
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
 
 router.get('/carousel', async (_req, res, next) => {
   try {

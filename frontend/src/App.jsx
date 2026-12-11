@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useDispatch, useSelector } from 'react-redux';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import BrandLogo from './components/BrandLogo';
+import { CheckoutFlow, OrderSuccessPage } from './components/CheckoutFlow';
 import { formatPrice, salesData } from './data';
 import {
   addToCart as addToCartAction,
@@ -35,6 +36,7 @@ import {
   PRODUCT_BATCH_SIZE,
 } from './api';
 import { authErrorMessage } from './auth/useAuthError';
+import { rankFeaturedProducts } from './recommendations';
 import { useAuth } from './auth/AuthContext';
 import {
   exchangeFirebaseSession,
@@ -45,7 +47,7 @@ import {
 
 const BATCH_SIZE = PRODUCT_BATCH_SIZE;
 const MAX_PROMO_SLIDES = 3;
-const ADMIN_SECTIONS = ['Overview', 'Users', 'Orders', 'Products', 'Carousel Manager', 'Categories'];
+const ADMIN_SECTIONS = ['Overview', 'Users', 'Orders', 'Products', 'Carousel Manager', 'Categories', 'Checkout Settings'];
 const ADMIN_SECTION_PATHS = {
   Overview: '',
   Users: 'users',
@@ -53,6 +55,7 @@ const ADMIN_SECTION_PATHS = {
   Products: 'products',
   'Carousel Manager': 'carousel',
   Categories: 'categories',
+  'Checkout Settings': 'checkout',
 };
 const CORE_CATEGORIES = ['Electronics', 'Cosmetics', 'Beauty', 'Toys'];
 const CORE_CATEGORY_IMAGES = {
@@ -91,6 +94,7 @@ async function uploadAdminImage(file, token) {
 
 function App() {
   const dispatch = useDispatch();
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
   const { loading: authLoading } = useAuth();
@@ -126,6 +130,10 @@ function App() {
   const [activeNav, setActiveNav] = useState('shop');
   const [adminSection, setAdminSection] = useState('Overview');
   const [adminDetailId, setAdminDetailId] = useState('');
+  const [productBehavior, setProductBehavior] = useState({ viewedIds: [], searchTerms: [] });
+  const [productBehaviorOwner, setProductBehaviorOwner] = useState('');
+  const [orderedProductIds, setOrderedProductIds] = useState([]);
+  const behaviorOwnerKey = user?._id || user?.userId || 'guest';
   const [carouselSlides, setCarouselSlides] = useState(DEFAULT_CAROUSEL_SLIDES);
   const [category, setCategory] = useState('All Products');
   const [sortBy, setSortBy] = useState('featured');
@@ -142,6 +150,7 @@ function App() {
   const [productRouteLoading, setProductRouteLoading] = useState(false);
   const [toast, setToast] = useState('');
   const [tracking, setTracking] = useState('');
+  const [orderSuccessPreview, setOrderSuccessPreview] = useState(null);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [policyPage, setPolicyPage] = useState('');
   const activeCatalogQuery = useRef('');
@@ -158,6 +167,12 @@ function App() {
       return failureCount < 2 && (!status || status === 429 || status >= 500);
     },
   });
+  const checkoutSettingsQuery = useQuery({
+    queryKey: ['checkout-settings'],
+    queryFn: async () => (await apiRequest('/storefront/checkout-settings')).settings,
+    retry: 2,
+  });
+  const checkoutSettings = checkoutSettingsQuery.data;
   const catalogLoading = catalogQuery.isLoading;
   const catalogError = catalogQuery.error?.message || '';
 
@@ -174,6 +189,20 @@ function App() {
       .sort((left, right) => left.localeCompare(right))];
   }, [catalog, homeCategories, serverCategories]);
   activeCatalogQuery.current = `${search.trim()}\u0000${category === 'All Products' ? '' : category}`;
+
+  useEffect(() => {
+    setProductBehaviorOwner(behaviorOwnerKey);
+    try {
+      const saved = JSON.parse(localStorage.getItem(`bazarmax:behavior:${behaviorOwnerKey}`) || '{}');
+      setProductBehavior({
+        viewedIds: Array.isArray(saved.viewedIds) ? saved.viewedIds.filter((id) => typeof id === 'string').slice(0, 30) : [],
+        searchTerms: Array.isArray(saved.searchTerms) ? saved.searchTerms.filter((term) => typeof term === 'string').slice(0, 12) : [],
+      });
+    } catch (error) {
+      console.warn('Could not restore product recommendation history:', error);
+      setProductBehavior({ viewedIds: [], searchTerms: [] });
+    }
+  }, [behaviorOwnerKey]);
 
   useEffect(() => {
     if (catalogQuery.data) {
@@ -278,11 +307,18 @@ function App() {
   useEffect(() => {
     if (!token) {
       setOrderCount(0);
+      setOrderedProductIds([]);
       return undefined;
     }
     let active = true;
     apiRequest('/orders/mine', { token })
-      .then(({ orders: result }) => { if (active) setOrderCount(result.length); })
+      .then(({ orders: result }) => {
+        if (!active) return;
+        setOrderCount(result.length);
+        setOrderedProductIds([...new Set(result.flatMap((order) => order.items
+          .map((item) => typeof item.product === 'string' ? item.product : item.product?._id)
+          .filter(Boolean)))]);
+      })
       .catch((error) => { if (active) notify(error.message); });
     return () => { active = false; };
   }, [token]);
@@ -377,7 +413,7 @@ function App() {
           navigate('/', { replace: true });
           return;
         }
-        const adminRoute = pathname.match(/^\/admin(?:\/(users|orders|products|carousel|categories)(?:\/([^/]+))?)?$/);
+        const adminRoute = pathname.match(/^\/admin(?:\/(users|orders|products|carousel|categories|checkout)(?:\/([^/]+))?)?$/);
         if (!adminRoute) {
           navigate('/admin', { replace: true });
           return;
@@ -388,6 +424,7 @@ function App() {
           products: 'Products',
           carousel: 'Carousel Manager',
           categories: 'Categories',
+          checkout: 'Checkout Settings',
         };
         const section = sectionByPath[adminRoute[1]] || 'Overview';
         setProductRouteLoading(false);
@@ -395,6 +432,13 @@ function App() {
         setAdminSection(section);
         setAdminDetailId(adminRoute[2] ? decodeURIComponent(adminRoute[2]) : '');
         setActiveNav('admin');
+        return;
+      }
+      if (pathname === '/order-success') {
+        setProductRouteLoading(false);
+        setSelectedProduct(null);
+        setPolicyPage('');
+        setActiveNav('shop');
         return;
       }
       if (pathname === '/account') {
@@ -479,8 +523,35 @@ function App() {
   }, [catalog, category, dealsOnly, search, serverSearchProducts, sortBy]);
   const suggestions = search.trim() ? (serverSearchProducts || catalog).filter((product) => product.name.toLowerCase().includes(search.toLowerCase())).slice(0, 3) : [];
   const subtotal = activeCart.reduce((sum, product) => sum + product.price * product.quantity, 0);
+  const featuredProducts = useMemo(() => rankFeaturedProducts(catalog, {
+    favoriteIds: wishlist,
+    viewedIds: productBehaviorOwner === behaviorOwnerKey ? productBehavior.viewedIds : [],
+    orderedIds: orderedProductIds,
+    searchTerms: productBehaviorOwner === behaviorOwnerKey ? productBehavior.searchTerms : [],
+  }), [behaviorOwnerKey, catalog, orderedProductIds, productBehavior, productBehaviorOwner, wishlist]);
 
   const notify = (message) => setToast(message);
+  const persistProductBehavior = (next) => {
+    setProductBehavior(next);
+    setProductBehaviorOwner(behaviorOwnerKey);
+    try {
+      localStorage.setItem(`bazarmax:behavior:${behaviorOwnerKey}`, JSON.stringify(next));
+    } catch (error) {
+      console.warn('Could not save product recommendation history:', error);
+    }
+  };
+  const recordProductView = (id) => persistProductBehavior({
+    ...productBehavior,
+    viewedIds: [id, ...productBehavior.viewedIds.filter((entry) => entry !== id)].slice(0, 30),
+  });
+  const recordSearchTerm = (term) => {
+    const value = term.trim();
+    if (!value) return;
+    persistProductBehavior({
+      ...productBehavior,
+      searchTerms: [value, ...productBehavior.searchTerms.filter((entry) => entry.toLowerCase() !== value.toLowerCase())].slice(0, 12),
+    });
+  };
   const toggleWishlist = (id) => {
     const nextWishlist = wishlist.includes(id)
       ? wishlist.filter((productId) => productId !== id)
@@ -505,6 +576,7 @@ function App() {
     navigate(`/${page}?redirect=${encodeURIComponent(returnTo)}`);
   };
   const openProduct = (product) => {
+    recordProductView(product.id);
     navigate(`/products/${product.slug}`);
     setSelectedProduct(product);
   };
@@ -557,7 +629,7 @@ function App() {
       return;
     }
     const nextPath = id === 'account' ? '/account' : '/';
-    if (id === 'account' || pathname.startsWith('/admin') || pathname === '/account' || pathname.startsWith('/products/') || pathname.startsWith('/policies/')) {
+    if (id === 'account' || pathname === '/order-success' || pathname.startsWith('/admin') || pathname === '/account' || pathname.startsWith('/products/') || pathname.startsWith('/policies/')) {
       if (pathname !== nextPath) navigate(nextPath);
     }
     if (id !== 'shop' || pathname.startsWith('/products/')) setSelectedProduct(null);
@@ -586,6 +658,7 @@ function App() {
   };
   const submitSearch = (event) => {
     event.preventDefault();
+    recordSearchTerm(search);
     leaveAdminRoute();
     setActiveNav('shop');
     setSearchOpen(false);
@@ -723,18 +796,29 @@ function App() {
           onSearchFocus={() => setSearchOpen(true)}
           onSearchBlur={() => setTimeout(() => setSearchOpen(false), 150)}
           onClearSearch={() => setSearch('')}
-          onSuggestionSelect={(product) => { leaveAdminRoute(); setSearch(product.name); setActiveNav('shop'); }}
+          onSuggestionSelect={(product) => { leaveAdminRoute(); recordSearchTerm(product.name); setSearch(product.name); setActiveNav('shop'); }}
           onToggleTheme={toggleTheme}
           onOpenAccount={openAccount}
           onOpenCart={() => setCartOpen(true)}
         />
 
         <main>
+        {location.pathname === '/order-success' ? <OrderSuccessPage
+          token={token}
+          code={new URLSearchParams(location.search).get('code') || ''}
+          paymentState={new URLSearchParams(location.search).get('payment') || ''}
+          initialOrder={orderSuccessPreview}
+          onClearCart={clearCart}
+          onTrackOrders={() => { navigate('/'); setActiveNav('orders'); }}
+          onContinueShopping={() => { navigate('/'); setActiveNav('shop'); }}
+          onSignIn={() => navigateToAuth('login')}
+        /> : <>
         {productRouteLoading && <div className="route-loading" role="status" aria-live="polite"><BrandLoadingIndicator label="Loading product details…" /></div>}
         {activeNav === 'shop' && selectedProduct && <ProductDetailsPage
           key={selectedProduct.slug}
           product={selectedProduct}
           products={catalog}
+          checkoutSettings={checkoutSettings}
           token={token}
           isLoved={wishlist.includes(selectedProduct.id)}
           onLove={() => toggleWishlist(selectedProduct.id)}
@@ -777,7 +861,6 @@ function App() {
               <HomeCategoryCarousel
                 categories={homeCategories}
                 products={catalog}
-                category={category}
                 loading={homeCategoriesLoading}
                 error={homeCategoriesError || categoryError}
                 onSelectCategory={selectCategory}
@@ -790,7 +873,7 @@ function App() {
                 canEdit={isAdmin}
                 onEdit={openCarouselManager}
               />
-              <HomeFeatured products={catalog} wishlist={wishlist} comparison={comparison} isCartReady={!authLoading}
+              <HomeFeatured products={featuredProducts} loading={catalogLoading} wishlist={wishlist} comparison={comparison} isCartReady={!authLoading}
                 onLove={toggleWishlist} onCompare={toggleCompare} onAdd={addProduct} onOpen={openProduct} />
               <ProductSection
                 products={filteredProducts}
@@ -824,8 +907,8 @@ function App() {
             </>}
 
             <section className="trust-row">
-              <div><span className="trust-icon"><Truck size={17} /></span><span><b>Delivery across Bangladesh</b><small>No delivery fee is added to order totals.</small></span></div>
-              <div><span className="trust-icon"><ShieldCheck size={17} /></span><span><b>Cash on delivery</b><small>Pay when your order arrives.</small></span></div>
+              <div><span className="trust-icon"><Truck size={17} /></span><span><b>Delivery across Bangladesh</b><small>{checkoutSettings ? checkoutSettings.deliveryCharge ? 'Delivery charge shown before placing your order.' : 'No delivery fee is added to order totals.' : 'Delivery fees are shown before checkout.'}</small></span></div>
+              <div><span className="trust-icon"><ShieldCheck size={17} /></span><span><b>{checkoutSettings?.paymentMethods?.includes('cod') ? 'Cash on delivery' : checkoutSettings?.paymentMethods?.includes('bkash') ? 'Secure bKash payment' : 'Flexible payment options'}</b><small>{checkoutSettings?.paymentMethods?.includes('cod') ? 'Pay when your order arrives.' : checkoutSettings?.paymentMethods?.includes('bkash') ? 'Online payment is verified securely.' : 'See available methods at checkout.'}</small></span></div>
               <div><span className="trust-icon"><BadgeCheck size={17} /></span><span><b>Verified delivery</b><small>Delivery completion uses a one-time code.</small></span></div>
               <div><span className="trust-icon"><Heart size={17} /></span><span><b>7-day returns</b><small>Request a return within seven days.</small></span></div>
             </section>
@@ -856,15 +939,44 @@ function App() {
           onNotify={notify}
           onProductSaved={syncSavedProduct}
           onUploadImage={(file) => uploadAdminImage(file, token)}
+          onCheckoutSettingsSaved={() => queryClient.invalidateQueries({ queryKey: ['checkout-settings'] })}
         />}
+        </>}
         </main>
 
-        {activeNav !== 'admin' && <StoreFooter onSelectNav={selectNav} onNavigatePolicy={navigatePolicy} />}
+        {activeNav !== 'admin' && <StoreFooter onSelectNav={selectNav} onNavigatePolicy={navigatePolicy} checkoutSettings={checkoutSettings} />}
       </div>
 
-      <AnimatePresence>{cartOpen && <CartDrawer cart={activeCart} subtotal={subtotal} onClose={() => setCartOpen(false)} onQuantity={changeQuantity} onCheckout={() => { setCartOpen(false); setCheckoutOpen(true); }} />}</AnimatePresence>
+      <AnimatePresence>{cartOpen && <CartDrawer
+        cart={activeCart}
+        subtotal={subtotal}
+        settings={checkoutSettings}
+        loading={checkoutSettingsQuery.isLoading}
+        error={checkoutSettingsQuery.error?.message || ''}
+        onClose={() => setCartOpen(false)}
+        onQuantity={changeQuantity}
+        onCheckout={() => { setCartOpen(false); setCheckoutOpen(true); }}
+      />}</AnimatePresence>
       <AnimatePresence>{compareOpen && <CompareModal items={catalog.filter((product) => comparison.includes(product.id))} onClose={() => setCompareOpen(false)} onRemove={toggleCompare} />}</AnimatePresence>
-      <AnimatePresence>{checkoutOpen && <CheckoutModal cart={activeCart} subtotal={subtotal} token={token} onClose={() => setCheckoutOpen(false)} onSignIn={() => { setCheckoutOpen(false); navigateToAuth('login'); }} onComplete={(order) => { clearCart(); setCheckoutOpen(false); setActiveNav('orders'); setTracking(order.code); setOrderCount((count) => count + 1); notify(`Order ${order.code} placed for ${formatPrice(order.total)}.`); }} onError={notify} />}</AnimatePresence>
+      <AnimatePresence>{checkoutOpen && <CheckoutFlow
+        cart={activeCart}
+        subtotal={subtotal}
+        settings={checkoutSettings}
+        settingsLoading={checkoutSettingsQuery.isLoading}
+        settingsError={checkoutSettingsQuery.error?.message || ''}
+        token={token}
+        user={user}
+        onClose={() => setCheckoutOpen(false)}
+        onSignIn={() => { setCheckoutOpen(false); navigateToAuth('login'); }}
+        onComplete={(order) => {
+          clearCart();
+          setCheckoutOpen(false);
+          setOrderSuccessPreview(order);
+          setOrderCount((count) => count + 1);
+          navigate(`/order-success?code=${encodeURIComponent(order.code)}`);
+        }}
+        onError={notify}
+      />}</AnimatePresence>
       <AnimatePresence>{toast && <motion.div className="toast" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 15 }}><Check size={16} />{toast}</motion.div>}</AnimatePresence>
     </div>
   );
@@ -1087,16 +1199,11 @@ function ProductSection({
   </section>;
 }
 
-function HomeFeatured({ products: catalog, wishlist, comparison, isCartReady, onLove, onCompare, onAdd, onOpen }) {
-  const featured = [...catalog]
-    .filter((product) => Number(product.rating) > 0 || Number(product.reviews) > 0)
-    .sort((left, right) => Number(right.rating) - Number(left.rating)
-      || Number(right.reviews) - Number(left.reviews))
-    .slice(0, 12);
+function HomeFeatured({ products: featured, loading, wishlist, comparison, isCartReady, onLove, onCompare, onAdd, onOpen }) {
   return <section className="home-featured" aria-label="Featured products">
     <div className="home-featured-panel">
-      <div className="section-heading"><div><div className="eyebrow"><span /> CUSTOMER FAVOURITES</div><h2>Top rated products</h2></div></div>
-      {featured.length ? <div className="home-featured-grid" aria-label="Top-rated products">
+      <div className="section-heading"><div><h2>The Good Stuff</h2></div></div>
+      {featured.length ? <div className="home-featured-grid" aria-label="Recommended products" role="list">
         {featured.map((product, index) => <ProductCard
           key={product.id}
           product={product}
@@ -1109,29 +1216,20 @@ function HomeFeatured({ products: catalog, wishlist, comparison, isCartReady, on
           onAdd={() => onAdd(product)}
           onOpen={() => onOpen(product)}
         />)}
-      </div> : <p className="home-section-empty">Approved customer ratings will appear here as reviews are published.</p>}
+      </div> : loading
+        ? <div className="home-featured-loading" role="status"><BrandLoadingIndicator label="পছন্দের পণ্য খোঁজা হচ্ছে…" /></div>
+        : <p className="home-section-empty">এই মুহূর্তে দেখানোর মতো পণ্য নেই।</p>}
     </div>
   </section>;
 }
 
-function HomeCategoryCarousel({ categories, products, category, loading, error, onSelectCategory }) {
+function HomeCategoryCarousel({ categories, products, loading, error, onSelectCategory }) {
   const visibleCategories = categories.filter((item) => item.visible);
   const imageForCategory = (item) => item.image
     || products.find((product) => displayCategoryName(product.category) === item.category)?.image
     || CORE_CATEGORY_IMAGES[item.category]
     || CORE_CATEGORY_IMAGES.Electronics;
-  const coreCategories = [
-    { category: 'All Products', title: 'All products', image: CORE_CATEGORY_IMAGES.Electronics },
-    ...CORE_CATEGORIES
-      .filter((name) => !categories.some((item) => item.category === name && !item.visible))
-      .map((name) => ({
-        category: name,
-        title: name,
-        image: imageForCategory(categories.find((item) => item.category === name) || { category: name }),
-      })),
-  ];
-  return <>
-    <section className="home-categories" aria-label="Browse product categories">
+  return <section className="home-categories" aria-label="Browse product categories">
       {loading && !visibleCategories.length && <div className="category-loading" role="status" aria-live="polite"><BrandLoadingIndicator label="Loading categories…" /></div>}
       {error && !visibleCategories.length && <p className="category-load-error" role="alert">Categories could not be refreshed. {error}</p>}
       {!!visibleCategories.length && <div className="home-category-track" aria-label="All categories">
@@ -1147,20 +1245,7 @@ function HomeCategoryCarousel({ categories, products, category, loading, error, 
           <span className="home-category-title">{item.title}</span>
         </button>)}
       </div>}
-    </section>
-    <nav className="sticky-core-categories" aria-label="Popular categories">
-      {coreCategories.map((item) => <button
-        className={`core-category-card ${category === item.category ? 'active' : ''}`}
-        key={item.category}
-        type="button"
-        onClick={() => onSelectCategory(item.category)}
-        aria-current={category === item.category ? 'true' : undefined}
-      >
-        <img src={imageForCategory(item)} alt="" loading="lazy" />
-        <span>{item.title}</span>
-      </button>)}
-    </nav>
-  </>;
+  </section>;
 }
 
 function BrandLoadingIndicator({ label }) {
@@ -1336,7 +1421,7 @@ function WalletView({ token, onNotify, onSignIn }) {
 
 function AdminView({
   products: catalog, token, section, detailId, slides, categories,
-  onNavigateSection, onCarouselSaved, onCategoriesSaved, onNotify,
+  onNavigateSection, onCarouselSaved, onCategoriesSaved, onNotify, onCheckoutSettingsSaved,
   onProductSaved, onUploadImage,
 }) {
   const [analytics, setAnalytics] = useState(null);
@@ -1613,6 +1698,84 @@ function AdminView({
       onNotify={onNotify}
       onUploadImage={onUploadImage}
     />}
+    {section === 'Checkout Settings' && <AdminCheckoutSettings token={token} onNotify={onNotify} onSaved={onCheckoutSettingsSaved} />}
+  </section>;
+}
+
+function AdminCheckoutSettings({ token, onNotify, onSaved }) {
+  const [settings, setSettings] = useState({
+    deliveryChargeEnabled: false,
+    deliveryCharge: 0,
+    codEnabled: true,
+    bkashEnabled: false,
+  });
+  const [bkashConfigured, setBkashConfigured] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    apiRequest('/admin/checkout-settings', { token })
+      .then(({ settings: result, bkashConfigured: configured }) => {
+        if (!active) return;
+        setSettings(result);
+        setBkashConfigured(configured);
+      })
+      .catch((requestError) => { if (active) setError(requestError.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [token]);
+
+  const save = async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    setError('');
+    try {
+      const result = await apiRequest('/admin/checkout-settings', {
+        method: 'PUT',
+        token,
+        body: JSON.stringify(settings),
+      });
+      setSettings(result.settings);
+      setBkashConfigured(result.bkashConfigured);
+      onSaved();
+      onNotify('Checkout settings saved.');
+    } catch (saveError) {
+      setError(saveError.message);
+      onNotify(saveError.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) return <div className="data-state" role="status"><span className="loading-spinner" /> Loading checkout settings…</div>;
+  return <section className="checkout-settings-page">
+    <div className="admin-section-intro"><h2>Checkout and payment</h2><p>Set the delivery fee and choose which payment methods customers can use.</p></div>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    <form className="checkout-settings-form" onSubmit={save}>
+      <label className="checkout-setting-row">
+        <span><b>Delivery charge</b><small>Toggle this off to offer free delivery.</small></span>
+        <input type="checkbox" checked={settings.deliveryChargeEnabled} onChange={(event) => setSettings((current) => ({ ...current, deliveryChargeEnabled: event.target.checked }))} />
+      </label>
+      <label className="checkout-setting-row checkout-charge-field">
+        <span><b>Fixed delivery fee</b><small>Amount added to each order in BDT.</small></span>
+        <input type="number" min="0" max="100000" step="1" value={settings.deliveryCharge} onChange={(event) => setSettings((current) => ({ ...current, deliveryCharge: Math.max(0, Number(event.target.value) || 0) }))} disabled={!settings.deliveryChargeEnabled} />
+      </label>
+      <label className="checkout-setting-row">
+        <span><b>Cash on delivery (COD)</b><small>Collect payment when the customer receives the order.</small></span>
+        <input type="checkbox" checked={settings.codEnabled} onChange={(event) => setSettings((current) => ({ ...current, codEnabled: event.target.checked }))} />
+      </label>
+      <label className="checkout-setting-row">
+        <span><b>bKash online checkout</b><small>{bkashConfigured ? 'Customers are redirected to bKash for verified payment.' : 'Configure bKash credentials and public HTTPS URLs in backend environment secrets to enable.'}</small></span>
+        <input type="checkbox" checked={settings.bkashEnabled} disabled={!bkashConfigured && !settings.bkashEnabled} onChange={(event) => setSettings((current) => ({ ...current, bkashEnabled: event.target.checked }))} />
+      </label>
+      {settings.bkashEnabled && <p className="checkout-setting-note">Order payment is marked complete only after the server verifies the bKash transaction.</p>}
+      {!settings.codEnabled && !settings.bkashEnabled && <p className="form-error" role="alert">At least one payment method must remain enabled.</p>}
+      <button className="button button-dark" type="submit" disabled={saving || (!settings.codEnabled && !settings.bkashEnabled)}>
+        {saving ? 'Saving settings…' : 'Save checkout settings'} <Check size={15} />
+      </button>
+    </form>
   </section>;
 }
 
@@ -1864,7 +2027,9 @@ function AdminOrderDetail({ token, orderCode, onBack, onUpdate, onVerifyDelivery
           <strong>{formatPrice(item.quantity * item.unitPrice)}</strong>
           {Object.keys(item.attributes || {}).length > 0 && <dl className="admin-order-attributes">{Object.entries(item.attributes).map(([key, value]) => <div key={key}><dt>{key.replace(/[_-]/g, ' ')}</dt><dd>{String(value)}</dd></div>)}</dl>}
         </article>)}
-        <div className="admin-order-total"><span>Total</span><strong>{formatPrice(order.total)}</strong></div>
+        <div className="admin-order-total"><span>Subtotal</span><strong>{formatPrice(order.subtotal ?? order.items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0))}</strong></div>
+        <div className="admin-order-total"><span>Delivery charge</span><strong>{formatPrice(order.deliveryCharge || 0)}</strong></div>
+        <div className="admin-order-total order-grand-total"><span>Total</span><strong>{formatPrice(order.total)}</strong></div>
       </section>
       <section className="admin-detail-card"><h3>Customer</h3><dl>
         <div><dt>Name</dt><dd>{order.user?.name || order.shippingAddress?.recipient || '—'}</dd></div>
@@ -2552,11 +2717,29 @@ function ProductGrowth({ product, onClose }) {
   return <section className="product-growth"><div className="chart-heading"><div><span>PRODUCT-LEVEL GROWTH</span><h3>{product.name}</h3></div><button onClick={onClose}>Close <X size={13} /></button></div><div className="growth-metrics"><div><small>UNITS SOLD</small><b>{product.sold}</b></div><div><small>CUSTOMER INTEREST</small><b className="growth-interest">{product.interest} <ArrowUpRight size={14} /></b></div><div><small>INVENTORY STATUS</small><b className={product.stock < 15 ? 'stock-low' : ''}>{product.stock} <span>in stock</span></b></div></div><div className="growth-chart-heading">CUSTOMER INTEREST TREND · LAST 7 DAYS</div><div className="growth-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={interestHistory} margin={{ top: 7, right: 6, left: -26, bottom: 0 }}><defs><linearGradient id="interestFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#64896d" stopOpacity={0.16} /><stop offset="95%" stopColor="#64896d" stopOpacity={0} /></linearGradient></defs><CartesianGrid vertical={false} stroke="#e9ede8" strokeDasharray="3 5" /><XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill: '#9aa39a', fontSize: 10 }} /><Tooltip formatter={(value) => [`${value}%`, 'Interest index']} /><Area type="monotone" dataKey="interest" stroke="#64896d" strokeWidth={2} fill="url(#interestFill)" /></AreaChart></ResponsiveContainer></div></section>;
 }
 
-function CartDrawer({ cart, subtotal, onClose, onQuantity, onCheckout }) {
-  return <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(event) => event.target === event.currentTarget && onClose()}><motion.aside className="cart-drawer" initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'spring', damping: 28, stiffness: 280 }}><div className="drawer-heading"><div><span className="eyebrow"><span /> YOUR GOOD THINGS</span><h2>Your bag <small>({cart.reduce((sum, item) => sum + item.quantity, 0)})</small></h2></div><button className="icon-button" onClick={onClose} aria-label="Close bag"><X size={20} /></button></div>{cart.length ? <><div className="cart-items">{cart.map((item) => <div className="cart-item" key={item.id}><img src={item.image} alt={item.name} /><div className="cart-item-copy"><small>{item.category}</small><b>{item.name}</b><strong>{formatPrice(item.price)}</strong><div className="quantity-control"><button onClick={() => onQuantity(item.id, -1)} aria-label="Decrease quantity"><Minus size={12} /></button><span>{item.quantity}</span><button onClick={() => onQuantity(item.id, 1)} aria-label="Increase quantity"><Plus size={12} /></button></div></div></div>)}</div>  <div className="checkout-area"><div className="delivery-progress"><Truck size={16} /><span><b>Free delivery</b> across Bangladesh</span></div><div className="subtotal-row"><span>Subtotal</span><b>{formatPrice(subtotal)}</b></div><small className="checkout-note">No delivery charge is added to your order.</small><button className="button button-dark checkout-button" onClick={onCheckout}>Continue to checkout <ArrowRight size={16} /></button><div className="payment-methods"><span>AVAILABLE PAYMENT</span><b>Cash on delivery</b></div></div></> : <div className="cart-empty"><span><ShoppingBag size={24} /></span><h3>Your bag is taking a little nap.</h3><p>Let’s find something worth waking up for.</p><button className="button button-dark" onClick={onClose}>Go find good things <ArrowRight size={14} /></button></div>}</motion.aside></motion.div>;
+function CartDrawer({ cart, subtotal, settings, loading, error, onClose, onQuantity, onCheckout }) {
+  const deliveryCharge = settings?.deliveryCharge || 0;
+  const canCheckout = !loading && !error && settings?.paymentMethods?.length > 0;
+  return <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <motion.aside className="cart-drawer" initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'spring', damping: 28, stiffness: 280 }}>
+      <div className="drawer-heading"><div><span className="eyebrow"><span /> YOUR GOOD THINGS</span><h2>Your bag <small>({cart.reduce((sum, item) => sum + item.quantity, 0)})</small></h2></div><button className="icon-button" onClick={onClose} aria-label="Close bag"><X size={20} /></button></div>
+      {cart.length ? <>
+        <div className="cart-items">{cart.map((item) => <div className="cart-item" key={item.id}><img src={item.image} alt={item.name} /><div className="cart-item-copy"><small>{item.category}</small><b>{item.name}</b><strong>{formatPrice(item.price)}</strong><div className="quantity-control"><button onClick={() => onQuantity(item.id, -1)} aria-label="Decrease quantity"><Minus size={12} /></button><span>{item.quantity}</span><button onClick={() => onQuantity(item.id, 1)} aria-label="Increase quantity"><Plus size={12} /></button></div></div></div>)}</div>
+        <div className="checkout-area">
+          <div className="delivery-progress"><Truck size={16} /><span><b>{loading ? 'ডেলিভারি চার্জ লোড হচ্ছে' : settings ? deliveryCharge ? 'ডেলিভারি চার্জ প্রযোজ্য' : 'বাংলাদেশজুড়ে বিনামূল্যে ডেলিভারি' : 'ডেলিভারি চার্জ পাওয়া যায়নি'}</b></span></div>
+          <div className="checkout-summary-row"><span>পণ্যের উপমোট</span><b>{formatPrice(subtotal)}</b></div>
+          {settings && <div className="checkout-summary-row"><span>ডেলিভারি চার্জ</span><b>{formatPrice(deliveryCharge)}</b></div>}
+          {settings && <div className="checkout-summary-row checkout-summary-total"><span>সর্বমোট</span><b>{formatPrice(subtotal + deliveryCharge)}</b></div>}
+          {error && <p className="checkout-inline-error" role="alert">ডেলিভারি ও পেমেন্টের তথ্য লোড করা যায়নি। পরে আবার চেষ্টা করুন।</p>}
+          <button className="button button-dark checkout-button" onClick={onCheckout} disabled={!canCheckout}>{loading ? 'তথ্য লোড হচ্ছে…' : 'চেকআউট চালিয়ে যান'} <ArrowRight size={16} /></button>
+          {settings?.paymentMethods?.length > 0 && <div className="payment-methods"><span>পেমেন্ট পদ্ধতি</span><b>{settings.paymentMethods.map((method) => method === 'cod' ? 'ক্যাশ অন ডেলিভারি' : 'bKash').join(' · ')}</b></div>}
+        </div>
+      </> : <div className="cart-empty"><span><ShoppingBag size={24} /></span><h3>Your bag is taking a little nap.</h3><p>Let’s find something worth waking up for.</p><button className="button button-dark" onClick={onClose}>Go find good things <ArrowRight size={14} /></button></div>}
+    </motion.aside>
+  </motion.div>;
 }
 
-function ProductDetailsPage({ product, products, token, onNotify, onClose, onAdd, isLoved, onLove, onOpen }) {
+function ProductDetailsPage({ product, products, checkoutSettings, token, onNotify, onClose, onAdd, isLoved, onLove, onOpen }) {
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewSent, setReviewSent] = useState(false);
   const [review, setReview] = useState('');
@@ -2687,7 +2870,7 @@ function ProductDetailsPage({ product, products, token, onNotify, onClose, onAdd
         <div className="pdp-pricing"><strong>{formatPrice(product.price)}</strong>{product.originalPrice > product.price && <><del>{formatPrice(product.originalPrice)}</del><span>{discount}% OFF</span></>}</div>
         <p className="pdp-description">{product.description?.trim() || 'Product details are not available.'}</p>
         <div className="pdp-stock-row"><span>Availability</span><b className={product.stock < 15 ? 'stock-low' : ''}>{product.stock > 0 ? (product.stock < 15 ? `Only ${product.stock} left` : 'In stock') : 'Out of stock'}</b></div>
-        <div className="pdp-delivery-card"><div><Truck size={18} /><span><b>Delivery across Bangladesh</b><small>Delivery charge: ৳0 currently — no separate fee is added to the order total.</small></span></div><div><MapPin size={17} /><span><b>Estimated delivery</b><small>Address and delivery timing confirmed during checkout.</small></span></div></div>
+        <div className="pdp-delivery-card"><div><Truck size={18} /><span><b>Delivery across Bangladesh</b><small>{checkoutSettings ? checkoutSettings.deliveryCharge ? `Delivery charge: ${formatPrice(checkoutSettings.deliveryCharge)} — confirmed in your order summary.` : 'Free delivery; the final total is confirmed in your order summary.' : 'Delivery charge is shown in the order summary.'}</small></span></div><div><MapPin size={17} /><span><b>Estimated delivery</b><small>Address and delivery timing confirmed during checkout.</small></span></div></div>
         <div className="pdp-actions"><button className="button button-dark" onClick={onAdd} disabled={!product.stock}><ShoppingBag size={16} /> {product.stock ? `Add to bag · ${formatPrice(product.price)}` : 'Out of stock'}</button><button className={isLoved ? 'modal-heart loved' : 'modal-heart'} aria-label={isLoved ? 'Remove from wishlist' : 'Add to wishlist'} onClick={onLove}><Heart size={18} fill={isLoved ? 'currentColor' : 'none'} /></button></div>
         <div className="pdp-assurances"><span><ShieldCheck size={15} /> 7-day easy returns</span><span><BadgeCheck size={15} /> Secure checkout</span></div>
       </div>
@@ -2884,47 +3067,19 @@ function PolicyPage({ page, onBack, onNavigatePolicy }) {
   </section>;
 }
 
-function StoreFooter({ onSelectNav, onNavigatePolicy }) {
+function StoreFooter({ onSelectNav, onNavigatePolicy, checkoutSettings }) {
   return <footer className="store-footer">
     <div className="store-footer-main">
       <div className="store-footer-brand"><button className="brand" onClick={() => onSelectNav('shop')} aria-label="BazarMax home"><BrandLogo /></button><p>Everyday essentials and thoughtful finds, delivered across Bangladesh.</p><div className="footer-trust-badges"><span><ShieldCheck size={15} /> Secure account</span><span><Truck size={15} /> Nationwide delivery</span><span><BadgeCheck size={15} /> Verified delivery</span></div></div>
       <div className="store-footer-column"><h3>Customer service</h3><button onClick={() => onSelectNav('orders')}>Track an order</button><button onClick={() => onSelectNav('account')}>Account settings</button><button onClick={() => onNavigatePolicy('returns')}>Returns and support</button><button onClick={() => onNavigatePolicy('customer-service')}>Contact and help</button></div>
       <div className="store-footer-column"><h3>Policies</h3><button onClick={() => onNavigatePolicy('shipping')}>Delivery information</button><button onClick={() => onNavigatePolicy('returns')}>Returns policy</button><button onClick={() => onNavigatePolicy('privacy')}>Privacy policy</button><button onClick={() => onNavigatePolicy('terms')}>Terms and conditions</button></div>
     </div>
-    <div className="store-footer-bottom"><span>© {new Date().getFullYear()} BazarMax</span><span>Clear pricing · Cash on delivery · Support for every order</span></div>
+    <div className="store-footer-bottom"><span>© {new Date().getFullYear()} BazarMax</span><span>Clear pricing · {checkoutSettings ? checkoutSettings.paymentMethods.includes('cod') ? 'Cash on delivery' : 'Secure online payment' : 'Payment options shown at checkout'} · Support for every order</span></div>
   </footer>;
 }
 
 function CompareModal({ items, onClose, onRemove }) {
   return <motion.div className="overlay modal-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(event) => event.target === event.currentTarget && onClose()}><motion.div className="compare-modal" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }}><div className="compare-heading"><div><div className="eyebrow"><span /> A CLOSER LOOK</div><h2>Find the one that <em>feels right.</em></h2></div><button className="icon-button" onClick={onClose} aria-label="Close comparison"><X size={19} /></button></div>{items.length ? <div className="compare-table"><div className="compare-attribute">The good stuff</div>{items.map((product) => <div className="compare-product" key={product.id}><button className="compare-remove" onClick={() => onRemove(product.id)} aria-label={`Remove ${product.name}`}><X size={13} /></button><img src={product.image} alt={product.name} /><b>{product.name}</b></div>)}<div className="compare-attribute">Price</div>{items.map((product) => <strong key={product.id}>{formatPrice(product.price)}</strong>)}<div className="compare-attribute">Category</div>{items.map((product) => <span key={product.id}>{product.category}</span>)}<div className="compare-attribute">Customer rating</div>{items.map((product) => <span className="compare-rating" key={product.id}><Star size={12} fill="currentColor" /> {product.rating} ({product.reviews})</span>)}<div className="compare-attribute">Availability</div>{items.map((product) => <span key={product.id}>{product.stock < 15 ? `Only ${product.stock} left` : 'In stock'}</span>)}</div> : <p className="compare-empty">Add at least one product to compare.</p>}</motion.div></motion.div>;
-}
-
-function CheckoutModal({ cart, subtotal, token, onClose, onSignIn, onComplete, onError }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const submit = async (event) => {
-    event.preventDefault();
-    if (!token) return onSignIn();
-    setBusy(true);
-    setError('');
-    const fields = Object.fromEntries(new FormData(event.currentTarget));
-    try {
-      const { order } = await apiRequest('/orders', {
-        method: 'POST',
-        token,
-        body: JSON.stringify({
-          items: cart.map((item) => ({ productId: item.id, quantity: item.quantity })),
-          paymentMethod: 'cod',
-          shippingAddress: fields,
-        }),
-      });
-      onComplete(order);
-    } catch (requestError) {
-      setError(requestError.message);
-      onError(requestError.message);
-    } finally { setBusy(false); }
-  };
-  return <motion.div className="overlay modal-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(event) => event.target === event.currentTarget && onClose()}><motion.div className="checkout-modal" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12}}><button className="modal-close icon-button" onClick={onClose} aria-label="Close checkout"><X size={19} /></button><div className="eyebrow"><span /> CASH ON DELIVERY</div><h2>Send your good things.</h2><p>Your order total is <b>{formatPrice(subtotal)}</b>. Delivery is free across Bangladesh; cash on delivery is the only available payment method.</p>{token ? <form className="account-form" onSubmit={submit}><label>Recipient name<input name="recipient" autoComplete="name" required /></label><label>Phone number<input name="phone" type="tel" autoComplete="tel" required /></label><label>Street address<input name="address" autoComplete="street-address" required /></label><label>District<input name="district" required /></label>{error && <p className="form-error">{error}</p>}<button className="button button-dark" disabled={busy}>{busy ? 'Placing order…' : <>Place COD order · {formatPrice(subtotal)}</>}</button></form> : <><p>Sign in or create an account to place your order.</p><button className="button button-dark" onClick={onSignIn}>Sign in to continue</button></>}</motion.div></motion.div>;
 }
 
 export default App;

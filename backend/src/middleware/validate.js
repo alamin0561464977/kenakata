@@ -6,7 +6,7 @@ const bangladeshPhone = z.string().trim().min(7).max(20).refine((value) => {
   return /^01[3-9]\d{8}$/.test(compact)
     || /^8801[3-9]\d{8}$/.test(compact)
     || /^\+8801[3-9]\d{8}$/.test(compact);
-}, 'Enter a valid Bangladesh mobile number.');
+}, 'বাংলাদেশের বৈধ মোবাইল নম্বর দিন (01XXXXXXXXX)।');
 
 export const registerBody = z.object({
   name: z.string().trim().min(1).max(100),
@@ -82,13 +82,25 @@ export const orderBody = z.object({
     quantity: z.number().int().min(1).max(50),
   }).strict()).min(1).max(30),
   paymentMethod: z.enum(['bkash', 'nagad', 'rocket', 'wallet', 'cod']),
+  expectedTotal: z.number().int().positive().optional(),
   shippingAddress: z.object({
-    recipient: z.string().trim().min(1).max(100),
-    phone: z.string().trim().min(1).max(20),
-    address: z.string().trim().min(1).max(500),
-    district: z.string().trim().min(1).max(80),
+    recipient: z.string().trim().min(1, 'প্রাপকের নাম লিখুন।').max(100),
+    phone: bangladeshPhone,
+    district: z.string().trim().min(1, 'জেলা লিখুন।').max(80),
+    thana: z.string().trim().min(1, 'থানার নাম লিখুন।').max(80),
+    village: z.string().trim().min(1, 'গ্রাম বা এলাকার নাম লিখুন।').max(120),
+    road: z.string().trim().min(1, 'রোড বা বাসার ঠিকানা লিখুন।').max(200),
   }).strict(),
 }).strict();
+
+export const checkoutSettingsBody = z.object({
+  deliveryChargeEnabled: z.boolean(),
+  deliveryCharge: z.number().int().min(0).max(100000),
+  codEnabled: z.boolean(),
+  bkashEnabled: z.boolean(),
+}).strict().refine((settings) => settings.codEnabled || settings.bkashEnabled, {
+  message: 'কমপক্ষে একটি পেমেন্ট পদ্ধতি চালু রাখতে হবে।',
+});
 
 export const reviewBody = z.object({
   rating: z.number().int().min(1).max(5),
