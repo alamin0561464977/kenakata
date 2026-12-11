@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useDispatch, useSelector } from 'react-redux';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
-  ArrowRight, ArrowUpRight, BadgeCheck, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Cpu,
+  ArrowRight, ArrowUpRight, BadgeCheck, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck,
   ChevronUp, CircleHelp, Heart, ImagePlus, KeyRound, LayoutDashboard, LockKeyhole, Mail, MapPin, Menu, Minus, Moon, Package, Pencil, Phone, Plus, Search,
   ShieldCheck, ShoppingBag, ShoppingCart, SlidersHorizontal, Sparkles, Star, Sun, Truck, UserRound,
   Upload, Video, Wallet, X, Zap, ZoomIn, ZoomOut,
@@ -56,15 +56,8 @@ const navItems = [
   { id: 'orders', label: 'My orders', icon: Package },
   { id: 'wallet', label: 'My wallet', icon: Wallet },
   { id: 'account', label: 'My account', icon: UserRound },
-  { id: 'admin', label: 'Admin studio', icon: LayoutDashboard },
+  { id: 'admin', label: 'Admin dashboard', icon: LayoutDashboard },
 ];
-const categoryIcon = (category) => ({
-  'All Products': ShoppingBag,
-  Electronics: Cpu,
-  Cosmetics: Sparkles,
-  Beauty: Heart,
-  Toys: Package,
-}[category] || Package);
 const displayCategoryName = (category) => {
   const value = typeof category === 'string' ? category.trim() : '';
   const coreCategory = CORE_CATEGORIES.find((entry) => entry.toLowerCase() === value.toLowerCase());
@@ -394,7 +387,7 @@ function App() {
         setActiveNav('policy');
         return;
       }
-      const policyMatch = pathname.match(/^\/policies\/(returns|shipping|privacy|terms|customer-service)$/);
+      const policyMatch = pathname.match(/^\/policies\/(about|returns|shipping|privacy|terms|customer-service)$/);
       if (policyMatch) {
         setProductRouteLoading(false);
         setSelectedProduct(null);
@@ -626,22 +619,19 @@ function App() {
     <div className={`app-shell min-h-screen bg-[#f7f8f6] text-[#202520] transition-colors duration-300 dark:bg-[#141815] dark:text-[#eff3ed] ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
       <FixedSidebar
         activeNav={activeNav}
-        category={category}
-        categories={availableCategories}
+        policyPage={policyPage}
         dealsOnly={dealsOnly}
         collapsed={sidebarCollapsed}
         open={mobileNavOpen}
-        orderCount={orderCount}
-        cartCount={cartCount()}
         isAdmin={isAdmin}
+        theme={theme}
         onToggleCollapsed={() => setSidebarCollapsed((collapsed) => !collapsed)}
+        onToggleTheme={toggleTheme}
         onClose={() => setMobileNavOpen(false)}
         onSelectNav={selectNav}
-        onSelectCategory={selectCategory}
         onSelectDeals={selectDeals}
-        onOpenCarouselManager={openCarouselManager}
         onOpenAccount={openAccount}
-        onOpenCart={() => setCartOpen(true)}
+        onNavigatePolicy={navigatePolicy}
       />
       <div className="workspace">
         <div className="announcement">
@@ -834,9 +824,8 @@ function App() {
 }
 
 function FixedSidebar({
-  activeNav, category, categories: categoryNames, dealsOnly, collapsed, open, orderCount, cartCount,
-  isAdmin, onToggleCollapsed, onClose, onSelectNav, onSelectCategory, onSelectDeals,
-  onOpenAccount, onOpenCart, onOpenCarouselManager,
+  activeNav, policyPage, dealsOnly, collapsed, open, isAdmin, theme, onToggleCollapsed, onToggleTheme,
+  onClose, onSelectNav, onSelectDeals, onOpenAccount, onNavigatePolicy,
 }) {
   const choose = (action) => {
     action();
@@ -855,35 +844,44 @@ function FixedSidebar({
         <button className="sidebar-close" type="button" onClick={onClose} aria-label="Close navigation"><X size={18} /></button>
       </div>
       <div className="sidebar-scroll">
-        <span className="sidebar-group-label">DISCOVER</span>
-        <button className={`sidebar-link ${activeNav === 'shop' && category === 'All Products' && !dealsOnly ? 'active' : ''}`} type="button" title="Shop all products" onClick={() => choose(() => { onSelectNav('shop'); onSelectCategory('All Products'); })}>
-          <ShoppingBag size={17} /><span className="sidebar-link-copy">All products</span>
+        <span className="sidebar-group-label">SHOP</span>
+        <button className={`sidebar-link sidebar-deals ${activeNav === 'shop' && dealsOnly ? 'active' : ''}`} type="button" title="Hot items and discounts" onClick={() => choose(onSelectDeals)}>
+          <Zap size={17} /><span className="sidebar-link-copy">Hot items / discounts</span><span className="sidebar-hot">HOT</span>
         </button>
-        <button className={`sidebar-link sidebar-deals ${dealsOnly ? 'active' : ''}`} type="button" title="Hot discounts" onClick={() => choose(onSelectDeals)}>
-          <Zap size={17} /><span className="sidebar-link-copy">Hot discounts</span><span className="sidebar-hot">HOT</span>
+        <span className="sidebar-group-label">YOUR ACCOUNT</span>
+        <button className={`sidebar-link ${activeNav === 'account' ? 'active' : ''}`} type="button" title="Customer profile" onClick={() => choose(onOpenAccount)}>
+          <UserRound size={17} /><span className="sidebar-link-copy">Customer profile</span>
         </button>
-        <span className="sidebar-group-label">CATEGORIES</span>
-        <div className="sidebar-categories">
-          {categoryNames.slice(1).map((item) => { const Icon = categoryIcon(item); return <button key={item} className={`sidebar-link ${activeNav === 'shop' && category === item ? 'active' : ''}`} type="button" title={item} onClick={() => choose(() => onSelectCategory(item))}>
-            <Icon size={16} /><span className="sidebar-link-copy">{item}</span>
-          </button>; })}
-        </div>
-        <span className="sidebar-group-label">YOUR BAZARMAX</span>
-        {navItems.filter((item) => item.id !== 'shop' && (item.id !== 'admin' || isAdmin)).map((item) => <button key={item.id} className={`sidebar-link ${activeNav === item.id ? 'active' : ''}`} type="button" title={item.label} onClick={() => choose(() => onSelectNav(item.id))}>
-          <item.icon size={17} /><span className="sidebar-link-copy">{item.label}</span>{item.id === 'orders' && orderCount > 0 && <span className="sidebar-count">{orderCount}</span>}
-        </button>)}
-        {isAdmin && <button className={`sidebar-link ${activeNav === 'admin-carousel' ? 'active' : ''}`} type="button" title="Carousel manager" onClick={() => choose(onOpenCarouselManager)}>
-          <Sparkles size={17} /><span className="sidebar-link-copy">Carousel manager</span>
+        <button className={`sidebar-link ${activeNav === 'orders' ? 'active' : ''}`} type="button" title="Your orders" onClick={() => choose(() => onSelectNav('orders'))}>
+          <Package size={17} /><span className="sidebar-link-copy">Your orders</span>
+        </button>
+        <button className={`sidebar-link ${activeNav === 'wallet' ? 'active' : ''}`} type="button" title="My wallet" onClick={() => choose(() => onSelectNav('wallet'))}>
+          <Wallet size={17} /><span className="sidebar-link-copy">My wallet</span>
+        </button>
+        <button className={`sidebar-link ${activeNav === 'policy' && policyPage === 'shipping' ? 'active' : ''}`} type="button" title="Delivery details" onClick={() => choose(() => onNavigatePolicy('shipping'))}>
+          <Truck size={17} /><span className="sidebar-link-copy">Delivery details</span>
+        </button>
+        <span className="sidebar-group-label">ABOUT BAZAR MAX</span>
+        <button className={`sidebar-link ${activeNav === 'policy' && policyPage === 'about' ? 'active' : ''}`} type="button" title="About us" onClick={() => choose(() => onNavigatePolicy('about'))}>
+          <BadgeCheck size={17} /><span className="sidebar-link-copy">About us</span>
+        </button>
+        <button className={`sidebar-link ${activeNav === 'policy' && policyPage === 'terms' ? 'active' : ''}`} type="button" title="Terms and conditions" onClick={() => choose(() => onNavigatePolicy('terms'))}>
+          <ShieldCheck size={17} /><span className="sidebar-link-copy">Terms and conditions</span>
+        </button>
+        {isAdmin && <button className={`sidebar-link ${activeNav === 'admin' ? 'active' : ''}`} type="button" title="Admin dashboard" onClick={() => choose(() => onSelectNav('admin'))}>
+          <LayoutDashboard size={17} /><span className="sidebar-link-copy">Admin dashboard</span>
         </button>}
-        <button className="sidebar-link" type="button" title={`Shopping bag, ${cartCount} items`} onClick={() => choose(onOpenCart)}>
-          <ShoppingBag size={17} /><span className="sidebar-link-copy">Your bag</span>{cartCount > 0 && <span className="sidebar-count">{cartCount}</span>}
-        </button>
-        <button className="sidebar-link" type="button" title="Your account" onClick={() => choose(onOpenAccount)}>
-          <UserRound size={17} /><span className="sidebar-link-copy">Your account</span>
-        </button>
+        <div className="sidebar-theme-controls" role="group" aria-label="Color theme">
+          <button className={theme === 'light' ? 'active' : ''} type="button" aria-label="Light mode" aria-pressed={theme === 'light'} onClick={() => theme !== 'light' && onToggleTheme()}>
+            <Sun size={16} /><span>Light mode</span>
+          </button>
+          <button className={theme === 'dark' ? 'active' : ''} type="button" aria-label="Dark mode" aria-pressed={theme === 'dark'} onClick={() => theme !== 'dark' && onToggleTheme()}>
+            <Moon size={16} /><span>Dark mode</span>
+          </button>
+        </div>
         <div className="sidebar-highlight">
           <span className="sidebar-highlight-icon"><Truck size={16} /></span>
-          <span className="sidebar-link-copy"><b>Across Bangladesh</b><small>Thoughtful finds, delivered with care.</small></span>
+          <span><b>Across Bangladesh</b><small>Clear checkout and delivery updates.</small></span>
         </div>
       </div>
       <div className="sidebar-foot">
@@ -921,11 +919,7 @@ function Navbar({
       <div className="header-actions">
         <button className="header-orders" onClick={() => onSelectNav('orders')} aria-label={`My orders, ${orderCount} orders`}><Package size={17} /><span>Orders</span>{orderCount > 0 && <b>{orderCount}</b>}</button>
         <button className="icon-button theme-toggle" aria-label="Toggle dark mode" onClick={onToggleTheme}>{theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}</button>
-        {user
-          ? <button className="account-profile-button" aria-label={`Your account, ${user.name}`} onClick={onOpenAccount}>
-            {user.avatarUrl ? <img src={user.avatarUrl} alt="" /> : <span>{user.name?.[0]?.toUpperCase() || <UserRound size={17} />}</span>}
-          </button>
-          : <button className="header-login-button" type="button" onClick={onOpenAccount}>Login <ArrowRight size={14} /></button>}
+        {!user && <button className="header-login-button" type="button" onClick={onOpenAccount}>Login <ArrowRight size={14} /></button>}
         <button className="bag-button" onClick={onOpenCart} aria-label={`Shopping bag, ${cartCount} items`}>
           <ShoppingCart size={18} fill="currentColor" /><span>Bag</span><b aria-label={`${cartCount} items`}>{cartCount}</b>
         </button>
@@ -2402,10 +2396,11 @@ function AccountDashboard({ token, user, wishlistCount, onUserUpdated, onSignIn,
 }
 
 const policyContent = {
-  shipping: { title: 'Delivery information', intro: 'We deliver orders across Bangladesh. Delivery charges and the estimated delivery window are shown during checkout before you place an order.', points: ['Your order confirmation includes the items and total submitted.', 'Cash on delivery is available where shown at checkout.', 'A one-time code is used to confirm delivery.'] },
+  about: { title: 'About Bazar Max', intro: 'Bazar Max is built to make everyday online shopping in Bangladesh feel clear, convenient, and dependable. We focus on useful product information, transparent checkout, and reliable order updates.', points: ['Shop everyday essentials with clear prices before checkout.', 'Orders are delivered across Bangladesh, with updates to help you follow their progress.', 'Delivery is confirmed with a one-time code, helping protect customers and delivery partners.'] },
+  shipping: { title: 'Delivery details', intro: 'We deliver orders across Bangladesh. Delivery charges and the estimated delivery window are shown during checkout before you place an order.', points: ['Your order confirmation includes the items and total submitted.', 'Cash on delivery is available where shown at checkout.', 'A one-time code is used to confirm delivery.'] },
   returns: { title: 'Returns and support', intro: 'If an item arrives damaged or does not match your order, contact our support team promptly with your order details.', points: ['Return requests should be submitted within seven days of delivery.', 'Keep the item and its packaging until your request is reviewed.', 'Approved refunds are handled through the original order support process.'] },
   privacy: { title: 'Privacy policy', intro: 'BazarMax uses account and order details to operate the storefront, fulfil orders, and protect account access.', points: ['Contact details are used for account verification and order communication.', 'Verification codes are time-limited and are not displayed in your account.', 'You can update profile information from Account settings.'] },
-  terms: { title: 'Terms of service', intro: 'By placing an order, you confirm that the order and delivery details are accurate and that you are authorized to use the account.', points: ['Product availability and prices are confirmed when an order is submitted.', 'Please provide a reachable phone number and complete delivery address.', 'Account access and verification codes should be kept private.'] },
+  terms: { title: 'Terms and conditions', intro: 'By placing an order, you confirm that the order and delivery details are accurate and that you are authorized to use the account.', points: ['Product availability and prices are confirmed when an order is submitted.', 'Please provide a reachable phone number and complete delivery address.', 'Account access and verification codes should be kept private.'] },
 };
 
 function PolicyPage({ page, onBack, onNavigatePolicy }) {
@@ -2423,7 +2418,7 @@ function StoreFooter({ onSelectNav, onNavigatePolicy }) {
     <div className="store-footer-main">
       <div className="store-footer-brand"><button className="brand" onClick={() => onSelectNav('shop')} aria-label="BazarMax home"><BrandLogo /></button><p>Everyday essentials and thoughtful finds, delivered across Bangladesh.</p><div className="footer-trust-badges"><span><ShieldCheck size={15} /> Secure account</span><span><Truck size={15} /> Nationwide delivery</span><span><BadgeCheck size={15} /> Verified delivery</span></div></div>
       <div className="store-footer-column"><h3>Customer service</h3><button onClick={() => onSelectNav('orders')}>Track an order</button><button onClick={() => onSelectNav('account')}>Account settings</button><button onClick={() => onNavigatePolicy('returns')}>Returns and support</button><button onClick={() => onNavigatePolicy('customer-service')}>Contact and help</button></div>
-      <div className="store-footer-column"><h3>Policies</h3><button onClick={() => onNavigatePolicy('shipping')}>Delivery information</button><button onClick={() => onNavigatePolicy('returns')}>Returns policy</button><button onClick={() => onNavigatePolicy('privacy')}>Privacy policy</button><button onClick={() => onNavigatePolicy('terms')}>Terms of service</button></div>
+      <div className="store-footer-column"><h3>Policies</h3><button onClick={() => onNavigatePolicy('shipping')}>Delivery information</button><button onClick={() => onNavigatePolicy('returns')}>Returns policy</button><button onClick={() => onNavigatePolicy('privacy')}>Privacy policy</button><button onClick={() => onNavigatePolicy('terms')}>Terms and conditions</button></div>
     </div>
     <div className="store-footer-bottom"><span>© {new Date().getFullYear()} BazarMax</span><span>Clear pricing · Cash on delivery · Support for every order</span></div>
   </footer>;
