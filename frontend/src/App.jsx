@@ -845,30 +845,30 @@ function FixedSidebar({
       </div>
       <div className="sidebar-scroll">
         <span className="sidebar-group-label">SHOP</span>
-        <button className={`sidebar-link sidebar-deals ${activeNav === 'shop' && dealsOnly ? 'active' : ''}`} type="button" title="Hot items and discounts" onClick={() => choose(onSelectDeals)}>
+        <button className={`sidebar-link sidebar-deals ${activeNav === 'shop' && dealsOnly ? 'active' : ''}`} type="button" title="Hot items and discounts" aria-current={activeNav === 'shop' && dealsOnly ? 'page' : undefined} onClick={() => choose(onSelectDeals)}>
           <Zap size={17} /><span className="sidebar-link-copy">Hot items / discounts</span><span className="sidebar-hot">HOT</span>
         </button>
         <span className="sidebar-group-label">YOUR ACCOUNT</span>
-        <button className={`sidebar-link ${activeNav === 'account' ? 'active' : ''}`} type="button" title="Customer profile" onClick={() => choose(onOpenAccount)}>
+        <button className={`sidebar-link ${activeNav === 'account' ? 'active' : ''}`} type="button" title="Customer profile" aria-current={activeNav === 'account' ? 'page' : undefined} onClick={() => choose(onOpenAccount)}>
           <UserRound size={17} /><span className="sidebar-link-copy">Customer profile</span>
         </button>
-        <button className={`sidebar-link ${activeNav === 'orders' ? 'active' : ''}`} type="button" title="Your orders" onClick={() => choose(() => onSelectNav('orders'))}>
+        <button className={`sidebar-link ${activeNav === 'orders' ? 'active' : ''}`} type="button" title="Your orders" aria-current={activeNav === 'orders' ? 'page' : undefined} onClick={() => choose(() => onSelectNav('orders'))}>
           <Package size={17} /><span className="sidebar-link-copy">Your orders</span>
         </button>
-        <button className={`sidebar-link ${activeNav === 'wallet' ? 'active' : ''}`} type="button" title="My wallet" onClick={() => choose(() => onSelectNav('wallet'))}>
+        <button className={`sidebar-link ${activeNav === 'wallet' ? 'active' : ''}`} type="button" title="My wallet" aria-current={activeNav === 'wallet' ? 'page' : undefined} onClick={() => choose(() => onSelectNav('wallet'))}>
           <Wallet size={17} /><span className="sidebar-link-copy">My wallet</span>
         </button>
-        <button className={`sidebar-link ${activeNav === 'policy' && policyPage === 'shipping' ? 'active' : ''}`} type="button" title="Delivery details" onClick={() => choose(() => onNavigatePolicy('shipping'))}>
+        <button className={`sidebar-link ${activeNav === 'policy' && policyPage === 'shipping' ? 'active' : ''}`} type="button" title="Delivery details" aria-current={activeNav === 'policy' && policyPage === 'shipping' ? 'page' : undefined} onClick={() => choose(() => onNavigatePolicy('shipping'))}>
           <Truck size={17} /><span className="sidebar-link-copy">Delivery details</span>
         </button>
         <span className="sidebar-group-label">ABOUT BAZAR MAX</span>
-        <button className={`sidebar-link ${activeNav === 'policy' && policyPage === 'about' ? 'active' : ''}`} type="button" title="About us" onClick={() => choose(() => onNavigatePolicy('about'))}>
+        <button className={`sidebar-link ${activeNav === 'policy' && policyPage === 'about' ? 'active' : ''}`} type="button" title="About us" aria-current={activeNav === 'policy' && policyPage === 'about' ? 'page' : undefined} onClick={() => choose(() => onNavigatePolicy('about'))}>
           <BadgeCheck size={17} /><span className="sidebar-link-copy">About us</span>
         </button>
-        <button className={`sidebar-link ${activeNav === 'policy' && policyPage === 'terms' ? 'active' : ''}`} type="button" title="Terms and conditions" onClick={() => choose(() => onNavigatePolicy('terms'))}>
+        <button className={`sidebar-link ${activeNav === 'policy' && policyPage === 'terms' ? 'active' : ''}`} type="button" title="Terms and conditions" aria-current={activeNav === 'policy' && policyPage === 'terms' ? 'page' : undefined} onClick={() => choose(() => onNavigatePolicy('terms'))}>
           <ShieldCheck size={17} /><span className="sidebar-link-copy">Terms and conditions</span>
         </button>
-        {isAdmin && <button className={`sidebar-link ${activeNav === 'admin' ? 'active' : ''}`} type="button" title="Admin dashboard" onClick={() => choose(() => onSelectNav('admin'))}>
+        {isAdmin && <button className={`sidebar-link ${activeNav === 'admin' ? 'active' : ''}`} type="button" title="Admin dashboard" aria-current={activeNav === 'admin' ? 'page' : undefined} onClick={() => choose(() => onSelectNav('admin'))}>
           <LayoutDashboard size={17} /><span className="sidebar-link-copy">Admin dashboard</span>
         </button>}
         <div className="sidebar-theme-controls" role="group" aria-label="Color theme">
