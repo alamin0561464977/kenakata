@@ -32,6 +32,8 @@ function RootApp() {
     document.documentElement.lang = ['/login', '/signup', '/privacy-policy', '/policies/privacy'].includes(routePath) ? 'bn' : 'en';
     if (routePath === '/login') document.title = 'সাইন ইন | BazarMax';
     else if (routePath === '/signup') document.title = 'অ্যাকাউন্ট তৈরি | BazarMax';
+    const robots = document.querySelector('meta[name="robots"]');
+    if (robots) robots.content = ['/login', '/signup'].includes(routePath) ? 'noindex, follow' : 'index, follow';
   }, [routePath]);
 
   const onAuthenticated = ({ token, user }) => {

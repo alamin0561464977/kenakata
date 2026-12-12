@@ -398,19 +398,36 @@ function App() {
   }, [theme]);
 
   useEffect(() => {
+    const productCategory = selectedProduct ? displayCategoryName(selectedProduct.category) : '';
+    const searchTerm = search.trim();
     const title = selectedProduct
-      ? `${selectedProduct.name} | BazarMax`
+      ? `${selectedProduct.name} | BazarMax Bangladesh`
       : activeNav === 'admin' ? `${adminDetailId ? `${adminSection === 'Users' ? 'Customer' : 'Order'} details` : adminSection} | BazarMax`
         : activeNav === 'policy' ? `${policyContent[policyPage]?.title || 'Customer service'} | BazarMax`
-          : activeNav === 'shop' ? 'Bazar Max – Best Online Shopping in Bangladesh' : `${navItems.find((item) => item.id === activeNav)?.label || 'BazarMax'} | BazarMax`;
+          : activeNav === 'shop' && searchTerm ? `${searchTerm} online in Bangladesh | BazarMax`
+            : activeNav === 'shop' && category !== 'All Products' ? `${category} online shopping in Bangladesh | BazarMax`
+              : activeNav === 'shop' ? 'Online Shopping in Bangladesh | BazarMax' : `${navItems.find((item) => item.id === activeNav)?.label || 'BazarMax'} | BazarMax`;
     document.title = title;
     const descriptionContent = selectedProduct
-      ? `${selectedProduct.name} from Bazar Max. Shop daily essentials and more with reliable delivery across Bangladesh.`
+      ? `${selectedProduct.name}${productCategory ? ` (${productCategory})` : ''} available online at BazarMax. Check the latest price in Bangladesh and order with reliable delivery.`
+      : activeNav === 'shop' && searchTerm
+        ? `Shop ${searchTerm} online in Bangladesh at BazarMax. Browse available products, compare prices and get reliable delivery across the country.`
+        : activeNav === 'shop' && category !== 'All Products'
+          ? `Shop ${category.toLowerCase()} online in Bangladesh at BazarMax. Browse the latest products, compare prices and get reliable delivery across the country.`
       : activeNav === 'shop'
-        ? 'Discover daily essentials, dependable delivery across Bangladesh, and hand-picked deals at Bazar Max. Shop better every day.'
+        ? 'Shop fashion, home and living, beauty and electronics online in Bangladesh at BazarMax, with great prices and reliable nationwide delivery.'
         : 'Explore Bazar Max online shopping in Bangladesh, with secure checkout and reliable delivery.';
     const description = document.querySelector('meta[name="description"]');
     if (description) description.content = descriptionContent;
+    const keywords = selectedProduct
+      ? [selectedProduct.name, `${selectedProduct.name} price in Bangladesh`, `${selectedProduct.name} online Bangladesh`, productCategory, 'online shopping Bangladesh', 'BazarMax', 'বাংলাদেশে অনলাইন কেনাকাটা']
+      : searchTerm && activeNav === 'shop'
+        ? [searchTerm, `${searchTerm} online Bangladesh`, `${searchTerm} price in Bangladesh`, 'online shopping Bangladesh', 'BazarMax']
+        : category !== 'All Products' && activeNav === 'shop'
+          ? [`${category} Bangladesh`, `${category} online shopping Bangladesh`, `buy ${category} online`, `বাংলাদেশে ${category.toLowerCase()} কেনাকাটা`, 'BazarMax']
+          : ['online shopping Bangladesh', 'online shopping in Bangladesh', 'BazarMax', 'buy online Bangladesh', 'online shopping Dhaka', 'fashion Bangladesh', 'home and living Bangladesh', 'beauty products Bangladesh', 'electronics Bangladesh', 'বাংলাদেশে অনলাইন কেনাকাটা'];
+    const keywordsMeta = document.querySelector('meta[name="keywords"]');
+    if (keywordsMeta) keywordsMeta.content = [...new Set(keywords.filter(Boolean))].join(', ');
     const openGraphTitle = document.querySelector('meta[property="og:title"]');
     if (openGraphTitle) openGraphTitle.content = title;
     const openGraphDescription = document.querySelector('meta[property="og:description"]');
@@ -419,6 +436,12 @@ function App() {
     if (twitterTitle) twitterTitle.content = title;
     const twitterDescription = document.querySelector('meta[name="twitter:description"]');
     if (twitterDescription) twitterDescription.content = descriptionContent;
+    const robots = document.querySelector('meta[name="robots"]');
+    if (robots) robots.content = activeNav === 'shop' || activeNav === 'policy' ? 'index, follow' : 'noindex, follow';
+    const openGraphImage = document.querySelector('meta[property="og:image"]');
+    if (openGraphImage) openGraphImage.content = selectedProduct?.image || 'https://www.bazarmex.com/logo.svg';
+    const twitterImage = document.querySelector('meta[name="twitter:image"]');
+    if (twitterImage) twitterImage.content = openGraphImage?.content || 'https://www.bazarmex.com/logo.svg';
     let canonical = document.querySelector('link[rel="canonical"]');
     if (!canonical) {
       canonical = document.createElement('link');
@@ -432,7 +455,7 @@ function App() {
             : activeNav === 'policy' ? policyPage === 'privacy' ? '/privacy-policy' : `/policies/${policyPage}` : '/'}`;
     const openGraphUrl = document.querySelector('meta[property="og:url"]');
     if (openGraphUrl) openGraphUrl.content = canonical.href;
-  }, [selectedProduct, activeNav, adminDetailId, adminSection, location.pathname, policyPage]);
+  }, [selectedProduct, activeNav, adminDetailId, adminSection, location.pathname, policyPage, category, search]);
 
   useEffect(() => {
     let active = true;
